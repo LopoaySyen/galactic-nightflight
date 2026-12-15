@@ -2,6 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 
 // Input: SIMBAD TAP JSON from the query recorded in nearby-stars-source.json.
 const raw = JSON.parse((await readFile(process.argv[2], 'utf8')).replace(/^\uFEFF/, ''));
+const {radialVelocityOverrides} = JSON.parse(await readFile(new URL('../public/data/nearby-stars-source.json', import.meta.url), 'utf8'));
 const rows = raw.data.map(row => Object.fromEntries(raw.metadata.map((column, i) => [column.name, row[i]])));
 const yale = await readFile('public/data/yale-bright-stars.csv', 'utf8');
 const existingHip = new Set(yale.trim().split(/\r?\n/).slice(1).filter(row => {
@@ -46,6 +47,13 @@ for (const row of rows) {
   const star = { id: hip ? `hip-${hip}` : `simbad-${row.oid}`, zh, en, aliases, simbadId: row.main_id, hip, hd,
     ra: row.ra, dec: row.dec, parallax: row.plx_value, pmra: row.pmra, pmdec: row.pmdec, radialVelocity: row.rvz_radvel,
     v: row.V, b: row.B, spectralType: row.sp_type };
+  const correction = Object.hasOwn(radialVelocityOverrides, star.id) ? radialVelocityOverrides[star.id] : undefined;
+  if (correction) {
+    if (star.radialVelocity !== correction.inputKmPerSecond && star.radialVelocity !== correction.adoptedKmPerSecond) {
+      throw new Error(`Review the radial velocity correction for ${star.id}: upstream value changed to ${star.radialVelocity} km/s`);
+    }
+    star.radialVelocity = correction.adoptedKmPerSecond;
+  }
   const ra = row.ra * Math.PI / 180, dec = row.dec * Math.PI / 180, distance = 1000 / row.plx_value;
   const direction = [Math.cos(ra) * Math.cos(dec), Math.sin(ra) * Math.cos(dec), Math.sin(dec)];
   const position = rotation.map((axis, i) => distance * axis.reduce((sum, value, j) => sum + value * direction[j], 0) + (i === 0 ? -8277 : 0));

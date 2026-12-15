@@ -8,6 +8,7 @@ import {parseGaiaBrightStarCatalog} from '../lib/rendering/gaia-bright-star-cata
 import {buildSkySearchIndex,searchSkyObjects} from '../lib/rendering/sky-search.ts';
 import {prepareGalaxyPointSources} from '../lib/rendering/galaxy-star-renderer.ts';
 import {pickObservedStar} from '../lib/rendering/observed-star-interaction.ts';
+import {pointSourcePositionAtTime, PARSEC_PER_YEAR_PER_KILOMETRE_PER_SECOND} from '../lib/physics/kinematics.ts';
 import {resolveQuickView} from '../lib/rendering/quick-view.ts';
 const sun={x:-8277,y:0,z:0}, zenith={x:0,y:0,z:1};
 const proxima=nearbyStars.find(star=>star.id==='hip-70890');
@@ -69,4 +70,18 @@ test('the same catalogue feeds rendering and search without duplicating nearby G
   const barnard=searchSkyObjects(buildSkySearchIndex(merged),'巴纳德星')[0];
   assert.equal(barnard.id,'hip-87937');
   assert.equal(searchSkyObjects(buildSkySearchIndex(merged),'北极星')[0].id,'hip-11767');
+});
+
+
+test('EZ Aqr uses the systemic velocity for a 1,000-year solar-comoving playback',()=>{
+  const star=nearbyStars.find(star=>star.id==='simbad-1302062');
+  assert.equal(searchSkyObjects(index,'EZ Aqr')[0]?.id,star.id);
+  assert.equal(records.find(record=>record.id===star.id)?.radialVelocity,-50);
+  const distance0=Math.hypot(star.positionParsec.x-sun.x,star.positionParsec.y,star.positionParsec.z);
+  const position=pointSourcePositionAtTime(star,1000);
+  const scale=1000*PARSEC_PER_YEAR_PER_KILOMETRE_PER_SECOND;
+  const observer={x:sun.x+11.1*scale,y:sun.y+244.24*scale,z:sun.z+7.25*scale};
+  const distance=Math.hypot(position.x-observer.x,position.y-observer.y,position.z-observer.z);
+  assert.ok(Math.abs(distance0-3.40599455)<1e-6);
+  assert.ok(Math.abs(distance-3.35529076)<1e-6);
 });

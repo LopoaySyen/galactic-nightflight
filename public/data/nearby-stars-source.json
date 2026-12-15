@@ -10,6 +10,17 @@
   "photometry": "V magnitudes are retained; B-V gives an approximate rendering colour temperature, not a measured effective temperature. The colour approximation is particularly limited for late red dwarfs and white dwarfs. Search remains independent of naked-eye visibility.",
   "deduplication": "Retain existing Yale HIP records. Match Gaia rows only when 3D separation is below 0.003 pc and G magnitude differs by less than 0.01 mag; reject ambiguous matches. This tolerates float32 Galactic positions and the J2016/J2000 epoch difference. Store matched local Gaia row IDs only as replacement references, never as official Gaia source IDs.",
   "identifiers": "HIP, HD, GJ, LHS, Ross, Wolf and official Gaia DR3 identifiers come from SIMBAD aliases and remain strings. Familiar Chinese names and their transliterations are editorial search labels; they are not claimed as SIMBAD-provided Chinese names.",
+  "radialVelocityOverrides": {
+    "simbad-1302062": {
+      "inputKmPerSecond": 6824.7,
+      "adoptedKmPerSecond": -50,
+      "uncertaintyKmPerSecond": 1,
+      "scope": "Systemic radial velocity of GJ 866 ABC (EZ Aqr), not an instantaneous component velocity. Other fields retain their SIMBAD provenance.",
+      "inputReference": "https://arxiv.org/pdf/2110.01658#page=19",
+      "adoptedReference": "https://arxiv.org/pdf/1009.4856#page=10",
+      "spectroscopyReference": "https://arxiv.org/pdf/astro-ph/9909409#page=3"
+    }
+  },
   "rebuild": "Fetch the TAP query as JSON, then run node scripts/build-nearby-star-catalog.mjs <downloaded-json-path> from the project root.",
   "proxima": "https://simbad.cds.unistra.fr/simbad/sim-basic?Ident=Proxima+Centauri"
 }
