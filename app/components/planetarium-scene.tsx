@@ -213,7 +213,7 @@ function PlanetariumView() {
   const [displayExposureStops, setDisplayExposureStops] = useState(0.5);
   const [navigationNotice, setNavigationNotice] = useState("");
   const [centreLocked,setCentreLocked]=useState(false);
-  const [discOrigin,setDiscOrigin]=useState<{position:Vector3;camera:ViewCamera;atmosphere:AtmospherePreset;centreLocked:boolean;exposure:number;mode:ObservationMode;follows:boolean;timeYears:number;earth?:EarthSettings|null;kind:'disc'|'black-hole'|'star'}|null>(null);
+  const [discOrigin,setDiscOrigin]=useState<{position:Vector3;camera:ViewCamera;atmosphere:AtmospherePreset;centreLocked:boolean;exposure:number;mode:ObservationMode;follows:boolean;timeYears:number;earth?:EarthSettings|null;orbit?:{current:PhaseSpaceState;epoch:PhaseSpaceState};kind:'disc'|'black-hole'|'star'}|null>(null);
   const [blackHoleAccretionLog,setBlackHoleAccretionLog]=useState(-2);
   const [blackHoleBolometric,setBlackHoleBolometric]=useState(true);
   const [blackHoleArtistic,setBlackHoleArtistic]=useState(true);
@@ -1347,8 +1347,18 @@ function PlanetariumView() {
     setIsTimePlaying(false);setCentreLocked(false);setNavigationNotice('');setEarthSettings(settings);
     if(centre){const view=earthObservation(settings,simulationTimeYears);setCamera({...resolveQuickView(view.sunDirection,camera,view.frame.zenith,false).camera,horizontalFieldOfViewDegrees:30});}
   };
+  const rememberSolarDeparture=()=>{
+    if(discOrigin)return; // Moving between Earth and the Sun keeps the first departure.
+    const current=observerDynamicsRef.current;
+    setDiscOrigin({
+      position:current.positionParsec,camera:{...camera},atmosphere:atmospherePreset,
+      centreLocked,exposure:displayExposureStops,mode:observationMode,follows:observerFollowsDynamics,
+      timeYears:simulationTimeRef.current,earth:earthSettings,kind:'star',
+      orbit:{current,epoch:observerEpochRef.current},
+    });
+  };
   const visitEarth=()=>{
-    if(!discOrigin)setDiscOrigin({position:{...observerPositionParsec},camera:{...camera},atmosphere:atmospherePreset,centreLocked,exposure:displayExposureStops,mode:observationMode,follows:observerFollowsDynamics,timeYears:simulationTimeYears,earth:earthSettings,kind:'star'});
+    rememberSolarDeparture();
     cancelSkyPointer();nearFollowRef.current=null;
     const settings=earthSettings??earthSolarNoon({utcMillis:Date.now(),latitudeDegrees:0,longitudeDegrees:0});
     updateEarth(settings,true);setScope('galaxy-prediction');setObserverFollowsDynamics(false);setAtmospherePreset('earth-clear');setObservationMode('naked-eye');setDisplayExposureStops(0);
@@ -1362,7 +1372,7 @@ function PlanetariumView() {
     else navigateToDirection(direction,language==='en'?'Sun':'太阳');
   };
   const visitSun=()=>{
-    if(!discOrigin)setDiscOrigin({position:{...observerPositionParsec},camera:{...camera},atmosphere:atmospherePreset,centreLocked,exposure:displayExposureStops,mode:observationMode,follows:observerFollowsDynamics,timeYears:simulationTimeYears,earth:earthSettings,kind:'star'});
+    rememberSolarDeparture();
     cancelSkyPointer();nearFollowRef.current=null;
     relocateObserver(solarViewingPosition(simulationTimeYears),true);
     setScope('galaxy-prediction');setCentreLocked(false);setObserverFollowsDynamics(false);setAtmospherePreset('space');setObservationMode('camera');setDisplayExposureStops(.5);
@@ -1394,7 +1404,19 @@ function PlanetariumView() {
   const returnToDisc=()=>{
     cancelSkyPointer();setScope('galaxy-prediction');
     const position=discOrigin?.position??{...observerPositionParsec,z:0};
-    relocateObserver(position);setCamera(discOrigin?.camera??cameraFacingGalacticCentre(position,{...camera,horizontalFieldOfViewDegrees:82}));
+    const orbit=discOrigin?.orbit;
+    if(orbit){
+      // A temporary solar visit must not create a new orbit or time zero.
+      nearFollowRef.current=null;
+      observerDynamicsRef.current=orbit.current;
+      observerEpochRef.current=orbit.epoch;
+      setObserverPositionParsec(orbit.current.positionParsec);
+      setObserverVelocityKilometresPerSecond(orbit.current.velocityKilometresPerSecond);
+      setIsTimePlaying(false);
+    }else{
+      relocateObserver(position);
+    }
+    setCamera(discOrigin?.camera??cameraFacingGalacticCentre(position,{...camera,horizontalFieldOfViewDegrees:82}));
     setAtmospherePreset(discOrigin?.atmosphere??'space');setCentreLocked(discOrigin?.centreLocked??true);
     if(discOrigin){setDisplayExposureStops(discOrigin.exposure);setObservationMode(discOrigin.mode);setObserverFollowsDynamics(discOrigin.follows);simulationTimeRef.current=discOrigin.timeYears;setSimulationTimeYears(discOrigin.timeYears);setEarthSettings(discOrigin.earth??null);}
     if(discOrigin?.kind==='star')setSelectedStarId(null);
