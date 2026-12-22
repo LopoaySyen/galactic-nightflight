@@ -12,7 +12,7 @@ What would the stars look like from a planet elsewhere in the Milky Way?
 
 **[Visit the website](https://nightflight.xelope.fun/en) · [Open the observatory](https://nightflight.xelope.fun/observe?lang=en) · [Chinese](README.md)**
 
-In your browser · Three-dimensional travel · Observed catalogues and models · MIT licensed
+In your browser · Three-dimensional travel · Observed catalogues and models · MITNC-1.0
 
 </div>
 
@@ -234,7 +234,7 @@ Author: [LopoaySyen](https://github.com/LopoaySyen) · Project citation: [CITATI
 
 ## License
 
-Original code is released under the **[MIT License](LICENSE)**. Use, modification, distribution and commercial use require no separate author permission. Keep the copyright and permission notices in all copies or substantial portions of the software.
+Original code is licensed under **[MIT + NO CLAUDE (MITNC-1.0)](LICENSE)**. Anthropic and other parties defined in Section 2 receive no license. Other users may use, modify, distribute and sell the code under the license terms. Keep the copyright notice, permission notice and Section 2 in all copies or substantial portions. Section 2 also applies to derivative works.
 
 Third-party catalogues, photographs and dependencies retain their own licenses. Check their source terms before reuse or redistribution.
 

@@ -14,7 +14,7 @@
 
 **[访问网站](https://nightflight.xelope.fun/) · [进入观星平台](https://nightflight.xelope.fun/observe) · [English](README.en.md)**
 
-浏览器中运行 · 三维空间漫游 · 实测星表与模型 · MIT 开源
+浏览器中运行 · 三维空间漫游 · 实测星表与模型 · MITNC-1.0
 
 </div>
 
@@ -244,7 +244,7 @@ node scripts/export-public-source.mjs /absolute/path/to/new-directory
 
 ## 许可证
 
-原创代码采用 **[MIT 许可证](LICENSE)**，允许使用、修改、分发与商用，无需另行获得作者授权；软件副本或实质性部分须保留版权与许可声明。
+原创代码采用 **[MIT + NO CLAUDE（MITNC-1.0）](LICENSE)**。第 2 条所列的 Anthropic 等主体不获授权。其他使用者可按条款使用、修改、分发和商用。分发全部或实质性部分时须保留版权声明、许可声明和第 2 条，衍生作品也须遵守该条。
 
 第三方星表、照片与依赖保留各自的许可，使用或再分发时请查看相应来源。
 

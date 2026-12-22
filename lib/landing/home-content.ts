@@ -4,7 +4,7 @@ export const homeSections = [
   { id: 'about', label: { zh: '简介', en: 'About' } },
   { id: 'features', label: { zh: '功能', en: 'Features' } },
   { id: 'guide', label: { zh: '使用', en: 'Getting started' } },
-  { id: 'open-source', label: { zh: '开源', en: 'Source' } },
+  { id: 'open-source', label: { zh: '源码', en: 'Source' } },
 ] as const;
 
 export const homePhotos = [
