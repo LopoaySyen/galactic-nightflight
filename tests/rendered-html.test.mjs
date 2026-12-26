@@ -64,7 +64,11 @@ test("renders content navigation and named feature controls without slideshow ch
 test("serves a complete English introduction with language navigation", async () => {
   const html = await renderRoute("/en");
   assert.match(html, /<main[^>]*lang="en"/);
-  for (const text of ["Galactic Nightflight", "Page sections", "Travel", "Time", "Atmosphere", "Star finder", "One galaxy.", "Countless skies.", "Make this sky your own.", "MITNC-1.0 excludes Anthropic"]) assert.ok(html.includes(text), text);
+  for (const text of ["Galactic Nightflight", "Page sections", "Travel", "Time", "Atmosphere", "Star finder", "One galaxy.", "Countless skies.", "Make this sky your own."]) assert.ok(html.includes(text), text);
+  const plainText = html.replace(/<[^>]+>/g, "");
+  assert.match(plainText, /MITNC-1\.0 excludes Anthropic/);
+  assert.match(plainText, /Source code/);
+  assert.doesNotMatch(plainText, /The code uses the MIT License/);
   assert.match(html, /href="\/" hrefLang="zh-CN"/i);
   assert.match(html, /aria-label="Explore features"/);
   assert.match(html, /href="\/observe\?lang=en"/);
@@ -184,4 +188,16 @@ test("English observatory renders translated controls with an in-place language 
     const bytes = await readFile(new URL(`../public/guide/en/${asset}`, import.meta.url));
     assert.ok(bytes.byteLength > 0);
   }
+});
+
+test("published legal notices match the repository and include all six deep-sky image credits", async () => {
+  for (const file of ["LICENSE", "NOTICE", "CITATION.cff", "COMMERCIAL-LICENSING.md", "THIRD_PARTY_NOTICES.md"]) {
+    const root = await readFile(new URL(`../${file}`, import.meta.url), "utf8");
+    const published = await readFile(new URL(`../public/legal/${file}`, import.meta.url), "utf8");
+    assert.equal(published, root, `${file} differs from the repository copy`);
+    const bundled = await readFile(new URL(`../dist/client/legal/${file}`, import.meta.url), "utf8");
+    assert.equal(bundled, root, `${file} differs in the deployment assets`);
+  }
+  const credits = await readFile(new URL("../public/legal/THIRD_PARTY_NOTICES.md", import.meta.url), "utf8");
+  for (const file of ["carina.jpg", "helix.jpg", "whirlpool.jpg", "molten-ring.jpg", "sgr-a-eht.jpg", "m87-eht.jpg"]) assert.ok(credits.includes(file), file);
 });
