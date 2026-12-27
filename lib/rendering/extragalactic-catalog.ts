@@ -276,5 +276,6 @@ export function projectExtragalacticSources(
     camera,
     canvasWidth,
     canvasHeight,
+    liveObserverPosition,
   );
 }

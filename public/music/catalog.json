@@ -141,5 +141,27 @@
     "durationSeconds": 152.87,
     "src": "/music/13-last-lighthouse-reverie.mp3",
     "character": "远处五度 · 最后的归音"
+  },
+  {
+    "id": "14-first-light",
+    "title": "第一束光",
+    "titleEn": "First Light",
+    "zone": "solar",
+    "bpm": 54,
+    "meter": 6,
+    "durationSeconds": 144,
+    "src": "/music/14-first-light.mp3",
+    "character": "钢琴与弦乐 · 夜航主题曲"
+  },
+  {
+    "id": "15-drift",
+    "title": "漂流的弦",
+    "titleEn": "Drifting Strings",
+    "zone": "outer",
+    "bpm": 60,
+    "meter": 4,
+    "durationSeconds": 72,
+    "src": "/music/15-drift.mp3",
+    "character": "拨弦与中提琴 · 间奏"
   }
 ]

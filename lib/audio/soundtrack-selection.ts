@@ -6,6 +6,8 @@ export type Soundtrack = {
   bpm: number; meter: number; durationSeconds: number; src: string; character: string;
 };
 export const soundtracks = catalog as Soundtrack[];
+export const themePositionKey = 'nightflight-theme-position';
+export const openingTheme = soundtracks.find(track => track.id === '14-first-light')!;
 export const DEFAULT_MUSIC_VOLUME = .12;
 export const CROSSFADE_SECONDS = 8;
 export const MIN_SILENCE_SECONDS = 25;

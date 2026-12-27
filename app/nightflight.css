@@ -1,0 +1,456 @@
+/* Title screen */
+.nf-home {
+  --gold: #f0d6aa;
+  --rim: 1px solid #bfd5fa40;
+  --edge: clamp(26px, 5.4vw, 120px);
+}
+.nf-home .nf-header { padding-inline: var(--edge); min-height: 80px; }
+.nf-home .nf-at-dawn { backdrop-filter: none; background: linear-gradient(#030814a6,transparent); }
+.nf-header nav a::after { left: 25%; right: 25%; background: var(--gold); }
+.nf-header nav a:hover { color: var(--gold); }
+.nf-home .nf-brand { letter-spacing: .1em; font-weight: 600; }
+.nf-english .nf-brand { letter-spacing: .015em; }
+.nf-brand img { mix-blend-mode: screen; }
+.nf-home .nf-enter { border-radius: 40px; padding: 7px 20px; border-color: #e0eaff59; background: #12213833; }
+.nf-home .nf-language { gap: 7px; }
+.nf-home .nf-header-actions { gap: 24px; }
+.nf-home .nf-intro {
+  min-height: max(660px, 100svh);
+  padding: 132px 7.6vw 168px;
+}
+.nf-backdrop:not(.is-webgl) .nf-scene-fallback { opacity: 1; object-position: 62% 62%; }
+.nf-home .nf-space-shade {
+  background: linear-gradient(90deg, #010612a8, #02071850 38%, transparent 67%),linear-gradient(0deg,#0106129c,transparent 24%);
+}
+.nf-home .nf-intro-kicker {
+  display: flex; gap: 15px; align-items: center; color: var(--gold);
+  font-size: clamp(11px,.85vw,14px); letter-spacing: .32em; margin-bottom: 24px;
+}
+.nf-intro-kicker::before { content: ""; height: 1px; width: 46px; background: linear-gradient(90deg, #e0bf8766, var(--gold)); }
+.nf-home .nf-intro h1 { margin-bottom: 26px; }
+.nf-wordmark-first,.nf-wordmark-second { color: #fff6e6; text-shadow: 0 5px 42px #628fd03b; }
+.nf-home .nf-intro-lead { font-size: clamp(21px,1.76vw,30px); margin-bottom: 15px; letter-spacing: .06em; }
+.nf-intro-lead span { color: #cbd8ed; }
+.nf-intro-description { color: #b6c6dc; }
+.nf-home .nf-actions { gap: 16px; margin-top: 36px; }
+.nf-home .nf-actions a {
+  white-space: nowrap; border-radius: 36px; height: 54px; min-height: 0; display: inline-flex;
+  align-items: center; justify-content: center; gap: 14px; padding: 0 28px;
+  font-size: 16px; letter-spacing: .035em; transition: .23s ease;
+}
+.nf-home .nf-actions .nf-primary {
+  border: 1px solid #fff1d8; background: linear-gradient(115deg, #fff5df, #edce99);
+  color:#16182b !important; box-shadow: 0 3px 32px #e6bd7626; font-weight: 600;
+}
+.nf-home .nf-actions .nf-primary:hover { box-shadow: 0 5px 42px #e6bd7660; }
+.nf-home .nf-actions .nf-tour { border: var(--rim); background: #1120395c; backdrop-filter: blur(12px); gap: 10px; }
+.nf-home .nf-tour:hover { border-color: #fce0b6aa; color: var(--gold); transform: translateY(-2px); }
+.nf-home .nf-intro-bottom { left: 7.6vw; right: 7.6vw; bottom: max(88px, 10svh); }
+.nf-intro-bottom a { position: absolute; left: 50%; transform: translateX(-50%); bottom: 0; display: grid; justify-items: center; gap: 6px; font-size: 12px; letter-spacing: .14em; }
+.nf-home .nf-intro-bottom a:active { transform: translate(-50%,1px); }
+.nf-score { display: flex; align-items: center; gap: 14px; text-align: left; background: transparent; border: 0; padding: 0; color: #e8edf7; cursor: pointer; font-size: 15px; letter-spacing: .06em; }
+.nf-score small { display: block; font-size: 11px; color: #a9bdd8; letter-spacing: .15em; }
+.nf-score-button { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; border: 1px solid #e9d6b680; color: var(--gold); }
+.nf-score:hover .nf-score-button { background: #f7dba520; border-color: var(--gold); }
+.nf-wave { display: flex; gap: 3px; align-items: center; margin-left: 5px; }
+.nf-wave i { width: 2px; border-radius: 2px; background: var(--gold); opacity: .55; }
+.nf-score[aria-pressed=true] .nf-wave i,.music-trigger.is-playing .music-signal i { animation: wave-pulse .85s ease-in-out infinite alternate; }
+.music-signal i:nth-child(2) { animation-delay: -.5s !important; }
+@keyframes wave-pulse { from { transform: scaleY(.42); opacity: .5;} to { transform: scaleY(1.3); opacity: 1;} }
+.nf-home .nf-scene-tools { left: var(--edge); right: var(--edge); }
+.nf-home .nf-scene-tools a, .nf-home .nf-scene-tools button { background: transparent; border-color: transparent; backdrop-filter: none; padding-inline: 0; color: #a5b9d1; }
+.nf-home .nf-scene-tools button:hover,.nf-home .nf-scene-tools a:hover { color: white; }
+.nf-home .nf-scene-tools button::before { content: "Ⅱ"; margin-right: 7px; }
+.nf-home .nf-scene-tools button[aria-pressed=true]::before { content: "▷"; }
+.nf-home .nf-scene-tools button:disabled::before { content: ""; }
+@media(max-width: 800px) {
+  .nf-home { --edge: 5vw; }
+  .nf-home .nf-header { min-height: 108px; padding-block: 10px 47px; }
+  .nf-home .nf-header-actions { gap: 12px; }
+  .nf-home .nf-enter { padding-inline: 13px; gap: 6px; min-height: 38px; }
+  .nf-home .nf-language { gap: 4px; }
+  .nf-home .nf-intro { padding: 145px 6vw 182px; min-height: max(690px,100svh); justify-content: flex-start; }
+  .nf-home .nf-intro-content { margin-top: clamp(0px, 8svh - 36px, 65px); }
+  .nf-home .nf-intro h1 { margin-bottom: 18px; }
+  .nf-home .nf-intro-lead span, .nf-home .nf-intro-lead strong { display: inline; }
+  .nf-home .nf-intro-lead { font-size: clamp(17px, 4.9vw, 23px); }
+  .nf-home .nf-intro-kicker { margin-bottom: 15px; font-size: 10px; letter-spacing: .22em; gap: 10px; }
+  .nf-home .nf-intro-description { font-size: 14px; max-width: 85%; color: #d2dfef; text-shadow: 0 1px 8px #000; }
+  .nf-home .nf-actions { margin-top: 25px; gap: 11px; flex-wrap: nowrap; }
+  .nf-home .nf-actions a { height: 46px; font-size: 14px; padding: 0 19px; gap: 8px; }
+  .nf-home .nf-intro-bottom { left: 6vw; right: 6vw; bottom: 82px; }
+  .nf-home .nf-intro-bottom a { position: static; transform: none; align-self: center; gap: 1px; }
+  .nf-home .nf-intro-bottom a:active { transform: none; }
+  .nf-home .nf-space-shade { background: linear-gradient(90deg,#020718b0, #03091655 60%,transparent),linear-gradient(#0106126b,transparent 20%,transparent 65%,#010612cd); }
+  .nf-home .nf-phrase { white-space: normal; }
+}
+@media(max-width: 425px) {
+  .nf-home .nf-language svg,.nf-home .nf-enter span { display: none; }
+  .nf-home .nf-header-actions { gap: 5px; }
+  .nf-home .nf-actions a { padding-inline: 15px; }
+  .nf-english .nf-actions a { font-size: 13px; padding-inline: 12px; }
+  .nf-english .nf-actions svg { width: 15px; }
+  .nf-home .nf-intro-content { max-width: 100%; }
+}
+@media(max-width: 360px) {
+  .nf-home .nf-header .nf-brand span { font-size: 13px; letter-spacing: 0; }
+  .nf-home .nf-actions a { padding-inline: 12px; }
+  .nf-english .nf-actions svg { display: none; }
+  .nf-wave { display: none; }
+}
+
+/* The tour keeps the live sky and controls separate, including on touch screens. */
+.planetarium-shell {
+  --gold: #f5d9a5; --glass: #081225ac; --line: #adc7ef30;
+  --control: #0a1425c9; --night-outline: 1px solid var(--line);
+}
+.planetarium-shell button { touch-action: manipulation; }
+.planetarium-shell :is(button,a):focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+.planetarium-shell .planetarium-sky:focus { outline: none; }
+.sky-tour {
+  position: absolute; inset: 0; z-index: 13; pointer-events: none;
+  color: #f5f6ff; background: linear-gradient(0deg, #010612ed, #03081673 16%, transparent 35%);
+}
+.sky-tour button, .sky-tour a { pointer-events: auto; cursor: pointer; }
+.sky-tour button,.zoom-controls button,.welcome-hint button,.observatory-header-actions > button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  background: var(--control); color: #dfebfa; border: var(--night-outline);
+  border-radius: 24px; backdrop-filter: blur(12px); font: inherit; font-size: 14px;
+  min-height: 40px; padding: 0 15px; cursor: pointer;
+}
+.sky-tour .tour-back { position: absolute; left: 24px; top: 22px; }
+.tour-caption { position: absolute; bottom: 5vh; left: 4vw; max-width: min(42vw,550px); text-shadow: 0 1px 10px #010612; }
+.sky-tour .tour-label {
+  color: var(--gold); font-size: 12px; letter-spacing: .075em; gap: 9px;
+  border: 1px solid #ffe5b43d; min-height: 34px; padding: 0 11px;
+}
+.sky-tour .tour-label:hover { border-color: var(--gold); }
+.tour-label span { font: 12px ui-monospace,monospace; letter-spacing: .06em; }
+.tour-caption h2 { font: 400 clamp(27px,3.25vw,50px)/1.25 'Songti SC',SimSun,Georgia,serif; letter-spacing: .04em; margin: 12px 0 8px; }
+.tour-caption p { margin: 0 0 8px; font-size: 15px; line-height: 1.65; color: #dee8f7; }
+.tour-caption a { display: inline-block; color: #a9bad0; font-size: 12px; text-decoration: none; }
+.tour-caption a:hover { color: var(--gold); }
+.tour-console { position: absolute; bottom: 5vh; right: 4vw; width: min(44vw, 380px); }
+.tour-route,.tour-transport { display: flex; align-items: center; justify-content: space-between; }
+.tour-route button { flex: 1; min-width: 0; background: transparent; border: 0; padding: 0 3px; backdrop-filter: none; }
+.tour-route button span { height: 3px; width: 100%; background: #b2c8ed42; border-radius: 5px; overflow: hidden; }
+.tour-route button[aria-current] span,.tour-route button:hover span { background: #f5d9a58c; }
+.tour-route button i { display: block; height: 100%; background: #ffedc8; transform-origin: left; animation: tour-timer 18s linear forwards; }
+@keyframes tour-timer { from { transform: scaleX(.05); } to { transform: scaleX(1); } }
+.tour-transport button { width: 44px; height: 44px; padding: 0; }
+.tour-transport .tour-stay { width: auto; padding: 0 18px; }
+.tour-transport .tour-play { background: var(--gold); color: #151d30; border: 0; }
+.tour-transport button:hover { box-shadow: 0 0 18px #f7d39138; border-color: var(--gold); }
+.planetarium-shell.is-immersed :is(.view-reticle,.tour-trigger,.navigation-notice),
+.planetarium-shell.is-immersed .zoom-controls > button:not(.snapshot-button) { display: none; }
+.planetarium-shell.is-immersed:not(.is-touring) :is(.observatory-language,.observation-music) { display: none; }
+.planetarium-shell.is-immersed:not(.is-touring) :is(.immersion-toggle,.fullscreen-toggle,.snapshot-button) { opacity: .38; }
+.planetarium-shell.is-immersed:not(.is-touring) :is(.immersion-toggle,.fullscreen-toggle,.snapshot-button):is(:focus-visible,:hover) { opacity: 1; }
+.planetarium-shell.is-touring .zoom-controls { top: 17%; z-index: 15; }
+@media (prefers-reduced-motion:no-preference) {
+  .tour-reveal { position: absolute; inset: 0; background: #050a1b; animation: tour-fade .85s ease-out both; }
+  @keyframes tour-fade { from { opacity: .8; } to { opacity: 0; } }
+}
+.planetarium-shell .drag-hint { width: max-content; max-width: calc(100% - 260px); text-align: center; }
+.planetarium-shell .observatory-header-actions { top: 20px; right: 24px; }
+.planetarium-shell .tour-trigger { color: var(--gold); border-color: #e7c6925c; }
+.planetarium-shell .observation-music { position: relative; top: auto; right: auto; }
+.planetarium-shell .music-trigger { min-height: 40px; }
+.planetarium-shell .music-panel { position: absolute; top: 100%; right: 0; width: min(346px,calc(100vw - 24px)); max-height: calc(100dvh - 90px); }
+.planetarium-shell .scene-claim { max-width: calc(100vw - 880px); }
+.planetarium-shell :is(.zoom-controls, .welcome-hint) { z-index: 11; position: absolute; display: flex; align-items: center; }
+.zoom-controls { top: 45%; right: 20px; flex-direction: column; gap: 8px; }
+.zoom-controls button { width: 42px; height: 42px; padding: 0; }
+.welcome-hint { left: 50%; top: 100px; transform: translateX(-50%); border-radius: 32px; border: var(--night-outline); background: var(--control); color: #cbd8eb; backdrop-filter: blur(20px); padding: 4px 6px 4px 20px; gap: 6px; font-size: 14px; width: max-content; max-width: 90vw; }
+.welcome-hint button { padding: 0 9px; border: 0; background: none; font-size: 13px; color: var(--gold); white-space: nowrap; }
+.planetarium-shell .rail-toggle { display: none; }
+.planetarium-shell:has(:is(.planetarium-panel.is-open,.star-detail,.sky-search)) .zoom-controls,
+.planetarium-shell:has(.welcome-hint) .drag-hint { display: none; }
+.planetarium-shell .time-console { border-radius: 20px; background: #071123be; border: var(--night-outline); backdrop-filter: blur(16px); }
+.planetarium-shell .time-play { background: #f0d59f20; color: var(--gold); border-color: #efd2a245; }
+.planetarium-shell .time-slider input { accent-color: var(--gold); }
+.planetarium-shell:not(.is-immersed) .earth-time-console { display: flex; align-items: center; justify-content: center; }
+@media (min-width: 721px) and (max-width: 1100px) {
+  .planetarium-shell .time-console { grid-template-columns: auto auto minmax(180px,220px) auto auto; }
+}
+@media (max-width: 360px) {
+  .planetarium-shell .time-slider b { display: none; }
+  .planetarium-shell .time-slider > span { justify-content: center; }
+  .planetarium-shell .observing-brand-logo { display: none; }
+  .planetarium-shell.is-touring .music-trigger span:last-child { display: none; }
+}
+@media (max-height: 480px) {
+  .planetarium-shell .zoom-controls { top: 47%; gap: 5px; }
+  .planetarium-shell .zoom-controls > button { width: 37px; height: 37px; min-height: 37px; }
+  .planetarium-shell .planetarium-rail .direction-buttons { display: flex; flex-direction: column; }
+}
+.planetarium-shell .planetarium-rail button, .planetarium-shell .status-actions button { border-radius: 12px; }
+.planetarium-shell .search-trigger { color: #ffe7c3; background: #191c25c4; border-color: #efd2a259; }
+.planetarium-shell .planetarium-brand img { border-radius: 50%; }
+.planetarium-shell .planetarium-rail { max-height: calc(100dvh - 195px); overflow-y: auto; scrollbar-width: none; }
+.planetarium-shell .planetarium-rail button { flex-shrink: 0; }
+.planetarium-shell .planetarium-panel.is-open, .planetarium-shell .sky-search, .planetarium-shell .star-detail { z-index: 17; }
+.planetarium-shell :is(.zoom-controls,.observatory-header-actions) button:hover { border-color: #e7c692a1; color: var(--gold); }
+
+@media(max-width: 1180px) {
+  .planetarium-shell .scene-claim { display: none; }
+  .planetarium-shell .planetarium-statusbar .view-readout { display: none; }
+}
+@media(max-width: 850px), (max-height: 700px) {
+  .planetarium-shell .planetarium-brand small { display: none; }
+  .planetarium-shell .rail-toggle { display: flex; align-items: center; justify-content: center; gap: 4px; }
+  .planetarium-shell .planetarium-rail:not(.rail-open)>:not(.search-trigger,.rail-toggle) { display: none; }
+  .planetarium-shell:not(.is-immersed) .planetarium-rail { display: flex; flex-direction: column; top: 74px; left: 12px; max-height: calc(100dvh - 160px); width: 96px; gap: 6px; }
+  .planetarium-shell[lang=en]:not(.is-immersed) .planetarium-rail { width: 108px; }
+  .planetarium-shell .planetarium-rail button { min-height: 41px; width: 100%; font-size: 13px; }
+  .planetarium-shell .rail-open .rail-toggle svg:last-child { transform: rotate(180deg); }
+  .planetarium-shell .rail-open { padding-bottom: 8px; }
+  .planetarium-shell .planetarium-rail.rail-open button { background: #091426f0; }
+  .planetarium-shell .rail-open .rail-section-label { display: none; }
+  .planetarium-shell .time-console { border-radius: 15px; }
+  .planetarium-shell:not(.is-immersed) .planetarium-statusbar { justify-content: center; display: flex; gap: 0; }
+  .planetarium-shell .planetarium-statusbar>div:first-child { display: none; }
+  .planetarium-shell .status-actions { display: flex; width: 100%; justify-content: space-between; gap: 4px; }
+  .planetarium-shell .status-actions button { flex: 1 0 auto; min-width: 0; padding-inline: 6px; }
+  .planetarium-shell .welcome-hint { top: auto; bottom: 160px; font-size: 12px; line-height: 1.65; padding-left: 15px; border-radius: 15px; }
+  .welcome-hint button { padding: 0 5px; font-size: 12px; }
+  .zoom-controls { right: 12px; }
+}
+@media(max-width: 850px) {
+  .planetarium-shell .observatory-header-actions { right: 12px; top: 14px; gap: 6px; }
+  .observatory-header-actions > button { font-size: 12px; padding: 0 11px; gap: 5px; }
+  .planetarium-shell:not(.is-touring) .observation-music { position: absolute; right: 0; top: 59px; }
+  .planetarium-shell .observation-music .music-panel { position: fixed; top: 116px; right: 12px; max-height: calc(100dvh - 143px); }
+  .planetarium-shell.is-touring .music-panel { top: 56px; max-height: calc(100dvh - 80px); }
+  .planetarium-shell .tour-trigger { position: absolute; right: 0; top: 105px; white-space: nowrap; padding-inline: 12px; }
+  .planetarium-shell .music-trigger { min-height: 40px; font-size: 12px; padding-inline: 12px; white-space: nowrap; }
+  .planetarium-shell .tour-back { top: 14px; left: 12px; font-size: 12px; padding-inline: 11px; gap: 4px; }
+  .planetarium-shell:has(:is(.star-detail,.sky-search,.planetarium-panel.is-open)) :is(.observation-music,.tour-trigger) { display: none; }
+  .planetarium-shell .planetarium-brand { gap: 7px; }
+  .planetarium-shell .observing-brand-logo { width: 33px; height: 33px; }
+  .planetarium-shell .compute-status { top: 180px; }
+  .planetarium-shell .navigation-notice { left: 12px; right: 12px; top: auto; bottom: 158px; transform: none; max-width: none; }
+}
+@media(max-width: 760px) and (orientation:portrait) {
+  .tour-console { bottom: max(16px,env(safe-area-inset-bottom)); left: 6vw; width: 88vw; right: auto; }
+  .tour-caption { bottom: calc(max(16px,env(safe-area-inset-bottom)) + 96px); max-width: 88vw; left: 6vw; }
+  .tour-caption h2 { margin: 7px 0; font-size: 26px; }
+  .tour-caption p { margin-bottom: 5px; font-size: 13px; }
+  .tour-caption a { font-size: 11px; }
+}
+@media(max-height: 600px) {
+  .tour-caption h2 { font-size: 21px; margin-block: 5px; }
+  .tour-caption p, .tour-caption a { font-size: 11px; }
+  .tour-transport button { min-width: 35px; min-height: 35px; width: 35px; height: 35px; font-size: 12px; }
+  .tour-transport .tour-stay { width: auto; padding-inline: 10px; }
+  .planetarium-shell .welcome-hint { display: none; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .nf-score .nf-wave i, .music-trigger.is-playing .music-signal i { animation: none !important; }
+  .nf-home .nf-actions a { transition: none; }
+}
+
+/* Music transport */
+.music-progress, .music-modes, .music-featured { display: flex; align-items: center; gap: 7px; }
+.music-progress { margin-top: 12px; color: #b7c8e1; font-size: 12px; font-variant-numeric: tabular-nums; }
+.music-progress input { flex: 1; min-width: 0; height: 32px; accent-color: var(--gold); cursor: pointer; }
+.music-panel .music-transport { margin-top: 9px; }
+.music-panel .music-volume { margin-top: 11px; }
+.music-volume input { height: 32px; }
+.music-modes { padding: 4px; border: var(--night-outline); border-radius: 11px; gap: 3px; margin-bottom: 9px; }
+.music-modes button,.music-featured button { color: #c6d7ee; border-radius: 8px; flex: 1; border: 0; padding: 9px 3px; background: none; min-height: 38px; font-size: 12px; }
+.music-modes button[aria-pressed=true],.music-featured button[aria-pressed=true] { background: #e9c08d22; color: var(--gold); }
+.music-modes button:hover,.music-featured button:hover { color: white; background: #a7b7f21a; }
+.music-featured button { background: linear-gradient(120deg,#27395c8a,#1a24369e); font-size: 13px; padding: 11px; text-align: left; }
+.music-featured small { display: block; color: var(--gold); font-size: 11px; margin-bottom: 4px; }
+.music-panel .music-hint { font-size: 12px; margin: 8px 0 12px; }
+.music-panel .music-library summary { font-size: 14px; }
+.music-panel .music-group button { min-height: 40px; font-size: 13px; }
+
+
+.zoom-controls .snapshot-button { color: var(--gold); }
+.zoom-controls .snapshot-button:disabled { opacity: .4; cursor: wait; }
+.tour-directory, .snapshot-dialog {
+  position: fixed; margin: auto; inset: 0; width: fit-content; min-width: min(300px,94vw);
+  max-width: min(920px,94vw); max-height: 94dvh; padding: 12px 16px 16px;
+  color: #edf4ff; background: #071122f2; border-radius: 22px; border: var(--night-outline);
+  box-shadow: 0 18px 90px #01030b80;
+}
+.tour-directory::backdrop, .snapshot-dialog::backdrop { background: #010411b8; backdrop-filter: blur(6px); }
+.tour-directory header, .snapshot-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 22px; margin-bottom: 10px; }
+.tour-directory h2, .snapshot-dialog h2 { margin: 0; font-size: 16px; font-weight: 500; }
+.snapshot-dialog canvas:not([hidden]) { display: block; margin: auto; max-width: 100%; max-height: calc(92dvh - 160px); object-fit: contain; border-radius: 10px; }
+.snapshot-dialog a {
+  color: #151d30; background: var(--gold); text-decoration: none; font-size: 14px;
+  padding: 12px 20px; border-radius: 26px; margin: 16px auto 0; width: fit-content;
+  display: flex; align-items: center; justify-content: center; gap: 12px;
+}
+.snapshot-dialog a:hover { background: #fff2dc; }
+.snapshot-dialog p { text-align: center; font-size: 14px; }
+
+
+/* Keep the two entry points, credits and music separate on short displays. */
+@media (max-width: 390px) {
+  .nf-home .nf-header { flex-wrap: nowrap; gap: 6px; }
+  .nf-home .nf-header .nf-brand { min-width: 0; }
+  .nf-home .nf-header .nf-brand span { max-width: 96px; }
+  .nf-home .nf-header-actions, .nf-home .nf-enter { flex-shrink: 0; }
+  .nf-home .nf-enter { padding-inline: 10px; font-size: 12px; }
+  .nf-english .nf-intro-kicker { font-size: 10px; letter-spacing: .09em; }
+  .nf-english .nf-intro-lead { text-shadow: 0 1px 4px #010716, 0 1px 9px #010716; }
+  .nf-english .nf-intro-kicker::before { width: 23px; }
+  .nf-english .nf-intro-bottom { gap: 6px; }
+  .nf-english .nf-intro-bottom a { letter-spacing: .06em; }
+}
+@media (max-height: 750px) and (max-width: 800px) {
+  .nf-home .nf-intro { min-height: max(555px,100svh); padding-block: 120px 134px; }
+  .nf-home .nf-intro-content { margin-top: clamp(0px,12svh - 65px,22px); }
+  .nf-home .nf-intro h1 { font-size: clamp(48px,13vw,68px); margin-bottom: 14px; }
+  .nf-home .nf-intro-kicker { margin-bottom: 10px; }
+  .nf-home .nf-intro-description { max-width: 98%; line-height: 1.65; }
+  .nf-home .nf-actions { margin-top: 18px; }
+  .nf-home .nf-intro-bottom { bottom: 66px; }
+  .nf-home .nf-scene-tools { bottom: 7px; }
+}
+@media (max-height: 760px) and (min-width: 801px) {
+  .nf-home .nf-intro { padding-block: 103px 146px; min-height: max(565px,100svh); }
+  .nf-home .nf-intro h1 { font-size: min(8.5vw,13svh); margin-bottom: 16px; }
+  .nf-home .nf-intro-kicker { margin-bottom: 17px; }
+  .nf-home .nf-actions { margin-top: 23px; }
+  .nf-home .nf-intro-bottom { bottom: 70px; }
+  .nf-home .nf-scene-tools { bottom: 9px; }
+}
+@media (max-height: 565px) and (min-width: 480px) {
+  .nf-home .nf-header { flex-wrap: nowrap; min-height: 52px; padding: 5px 4vw; gap: 13px; }
+  .nf-home .nf-header .nf-brand span { font-size: 13px; }
+  .nf-home .nf-header nav { position: static; gap: 16px; }
+  .nf-home .nf-header nav a { font-size: 12px; }
+  .nf-home .nf-header-actions { gap: 8px; margin-left: 0; font-size: 12px; }
+  .nf-home .nf-enter { min-height: 34px; padding: 4px 10px; }
+  .nf-home .nf-progress { top: 52px; }
+  .nf-home .nf-intro { min-height: max(320px,100svh); padding: 67px 5.5vw 68px; justify-content: center; }
+  .nf-home .nf-intro-content { margin: 0; }
+  .nf-home .nf-intro h1 { font-size: clamp(43px,13.8svh,70px); margin: 0 0 11px; }
+  .nf-home .nf-intro-kicker, .nf-home .nf-intro-description, .nf-home .nf-intro-bottom a { display: none; }
+  .nf-home .nf-intro-lead { font-size: 17px; }
+  .nf-home .nf-actions { margin-top: 15px; gap: 10px; }
+  .nf-home .nf-actions a { font-size: 14px; height: 42px; padding-inline: 16px; gap: 7px; }
+  .nf-home .nf-intro-bottom { left: auto; bottom: 58px; right: var(--edge); }
+  .nf-home .nf-score { gap: 10px; font-size: 14px; text-shadow: 0 1px 9px #000; }
+  .nf-home .nf-score-button { background: #0a122abf; height: 38px; width: 38px; }
+  .nf-home .nf-scene-tools { bottom: 4px; }
+  .nf-home .nf-scene-tools a { font-size: 11px; }
+}
+@media (max-height: 565px) and (min-width: 480px) and (max-width: 799px) {
+  .nf-home .nf-header .nf-enter, .nf-home .nf-brand span, .nf-home .nf-wave { display: none; }
+}
+
+
+.sky-tour .tour-directory { pointer-events: auto; width: min(880px,94vw); padding: 14px 22px 22px; }
+.tour-directory header { position: sticky; top: -14px; z-index: 1; background: #071122; padding-block: 7px; }
+.tour-directory header button { width: 40px; padding: 0; }
+.tour-tiles { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 20px 12px; }
+.tour-tiles button {
+  width: 100%; padding: 0; overflow: hidden; border-radius: 12px; border: 1px solid #d2ddff2b;
+  display: grid; gap: 0; grid-template-columns: 1fr; background: #132239; text-align: left;
+}
+.tour-tiles button:is(:hover,[aria-current]) { border-color: var(--gold); color: var(--gold); }
+.tour-tiles button span { width: 100%; aspect-ratio: 1.5; background: #040a16 center / cover no-repeat; }
+.tour-tiles button strong { font-weight: 500; font-size: 14px; padding: 12px 10px; }
+.tour-tiles a { display: block; font-size: 11px; color: #9fafca; text-decoration: none; padding: 7px 2px; line-height: 1.5; }
+.tour-tiles a:hover { color: #fff; }
+@media (max-width: 750px) {
+  .sky-tour .tour-directory { padding: 10px 12px 18px; }
+  .tour-tiles { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+  .tour-tiles button strong { font-size: 13px; padding: 9px 5px; line-height: 1.45; text-align: center; }
+  .tour-tiles a { font-size: 10px; }
+  .sky-tour .tour-label { min-height: 33px; gap: 6px; }
+}
+
+/* Keep the collection alongside the object name and inside search. */
+.star-detail-heading { gap: 4px; }
+.star-detail-heading > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.star-detail-heading button {
+  flex: none; display: grid; place-items: center; min-width: 38px; min-height: 40px;
+  padding: 0; border-radius: 50%; line-height: 1;
+}
+.star-detail-heading button:hover { background: #bed6ff12; }
+.star-detail-heading .save-object { color: #c8d8ee; }
+.save-object:is(:hover,[aria-pressed=true]), .sky-result-action svg { color: var(--gold); }
+.save-object[aria-pressed=true] path, .sky-result-action svg path { fill: currentColor; }
+.sky-result-action { display: inline-flex; gap: 6px; align-items: center; }
+.sky-search .search-collection {
+  display: flex; flex: none; align-items: center; gap: 18px;
+  margin-top: 10px; border-bottom: 1px solid #b6d5fc21;
+}
+.search-collection button {
+  display: inline-flex; gap: 6px; align-items: center; min-height: 40px; cursor: pointer;
+  border: 0; padding: 0 2px; font: inherit; font-size: 14px; background: transparent;
+  color: #b2c5d9; border-bottom: 2px solid transparent;
+}
+.search-collection button[aria-pressed=true] { color: var(--gold); border-color: currentColor; }
+.search-collection button:hover { color: #fff4e3; }
+.sky-search .sky-search-status { margin: 9px 0; }
+@media (max-height: 600px) {
+  .sky-search .sky-search-heading { margin-bottom: 6px; }
+  .sky-search .sky-search-heading span, .sky-search label { position: absolute; clip-path: inset(50%); }
+  .sky-search .search-collection { margin-top: 3px; }
+  .sky-search .sky-search-status { margin: 5px 0; }
+}
+
+/* The compact sheet leaves the centre of a portrait sky unobstructed. */
+.detail-height { display: none; }
+@media (max-width: 760px) and (orientation: portrait) {
+  .planetarium-shell .star-detail {
+    width: min(440px,calc(100vw - 20px)); bottom: max(74px,calc(64px + env(safe-area-inset-bottom)));
+    max-height: max(136px,calc(46dvh - 76px)); padding: 0 18px 18px;
+    scrollbar-width: thin; overscroll-behavior: contain;
+  }
+  .planetarium-shell .star-detail:has(.detail-height[aria-expanded=true]) { max-height: calc(100dvh - 146px); }
+  .planetarium-shell .detail-height {
+    position: sticky; top: 0; z-index: 1; width: calc(100% + 36px); display: flex;
+    margin: 0 -18px 7px; height: 38px; padding: 0; align-items: center; justify-content: center; gap: 6px;
+    background: #091422; color: #b5c7d9; font-size: 13px; border: none; border-radius: 0;
+    border-bottom: 1px solid #b9d7ee17; cursor: pointer;
+  }
+  .detail-height[aria-expanded=false] svg { transform: rotate(180deg); }
+  .planetarium-shell .star-detail-heading h2 { font-size: 21px; line-height: 1.4; }
+  .planetarium-shell .sky-search { top: 68px; max-height: calc(100dvh - 144px); }
+  .planetarium-shell:has(.star-detail) .navigation-notice { top: 178px; bottom: auto; }
+  .planetarium-shell:has(.detail-height[aria-expanded=true]) .navigation-notice,
+  .planetarium-shell:has(.sky-search) .planetarium-rail,
+  .planetarium-shell:has(.detail-height[aria-expanded=true]) .planetarium-rail,
+  .planetarium-shell:has(:is(.sky-search,.star-detail)) :is(.time-console,.drag-hint) { display: none; }
+}
+@media (max-height: 600px) and (orientation: landscape) {
+  .planetarium-shell :is(.star-detail,.sky-search) { top: 64px; bottom: auto; right: 10px; max-height: calc(100dvh - 134px); padding: 14px; }
+  .planetarium-shell .star-detail { width: min(350px,45vw); }
+  .planetarium-shell .sky-search { width: min(440px,calc(100vw - 145px)); }
+  .planetarium-shell:has(.star-detail) .navigation-notice {
+    left: 12px; right: min(374px,calc(45vw + 24px)); top: auto; bottom: 76px;
+    max-width: none; transform: none; font-size: 12px; padding: 8px 12px;
+  }
+  .planetarium-shell :is(.star-detail-heading,.sky-search-heading) h2 { font-size: 19px; line-height: 1.4; }
+  .planetarium-shell:has(:is(.sky-search,.star-detail)) :is(.time-console,.drag-hint) { display: none; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .planetarium-shell .sky-search { padding: 10px 14px; }
+  .sky-search .sky-search-heading { position: absolute; right: 6px; top: 10px; }
+  .sky-search .sky-search-heading div { position: absolute; clip-path: inset(50%); }
+  .sky-search .sky-search-heading button { width: 40px; height: 40px; }
+  .sky-search #sky-search-input { width: calc(100% - 38px); height: 40px; padding-block: 6px; }
+  .sky-search .search-collection button { min-height: 33px; }
+  .sky-search .sky-search-help { margin-top: 6px; padding-top: 6px; }
+  .sky-search ul { min-height: 68px; max-height: none; }
+}
+
+@media (max-width: 850px) and (max-height: 560px) and (orientation: landscape) {
+  .planetarium-shell:not(.is-immersed) .zoom-controls { flex-direction: row; right: 148px; top: 74px; gap: 6px; }
+  .planetarium-shell.is-immersed .zoom-controls { top: 65px; }
+  .planetarium-shell .compute-status { top: 24px; font-size: 11px; }
+  .planetarium-shell:not(:has(.star-detail)) .navigation-notice { top: 120px; left: 126px; right: 145px; bottom: auto; padding: 5px 10px; font-size: 12px; }
+}
+@media (max-height: 355px) and (orientation: landscape) {
+  .planetarium-shell .sky-search .sky-search-status { font-size: 12px; margin: 2px 0; min-height: 17px; }
+  .planetarium-shell .sky-search [role=option] { padding-block: 6px; }
+}

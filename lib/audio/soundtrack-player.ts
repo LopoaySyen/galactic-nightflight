@@ -1,17 +1,21 @@
-import { CROSSFADE_SECONDS, DEFAULT_MUSIC_VOLUME, SoundtrackSequence, soundtrackZone, randomSilenceSeconds, type Soundtrack, type SoundtrackZone } from './soundtrack-selection.ts';
+import { CROSSFADE_SECONDS, DEFAULT_MUSIC_VOLUME, openingTheme, SoundtrackSequence, soundtrackZone, randomSilenceSeconds, type Soundtrack, type SoundtrackZone } from './soundtrack-selection.ts';
 
+export type PlayMode = 'spaced' | 'continuous' | 'repeat';
 export type MusicState = {
   status: 'waiting' | 'loading' | 'playing' | 'silence' | 'paused' | 'error';
   enabled: boolean;
   track: Soundtrack | null; zone: SoundtrackZone; volume: number; muted: boolean;
   error: boolean;
+  mode: PlayMode;
+  elapsed: number;
 };
+export const initialMusic: MusicState = { status: 'waiting', enabled: true, track: null, zone: 'solar', volume: DEFAULT_MUSIC_VOLUME, muted: false, error: false, mode: 'spaced', elapsed: 0 };
 type Position = { x: number; y: number; z: number };
 type Voice = { audio: HTMLAudioElement; gain: GainNode; source: MediaElementAudioSourceNode; track: Soundtrack };
 
 /** Stream compressed files; only the incoming and outgoing pieces play together. */
 export class SoundtrackPlayer {
-  state: MusicState = { status: 'waiting', enabled: true, track: null, zone: 'solar', volume: DEFAULT_MUSIC_VOLUME, muted: false, error: false };
+  state: MusicState = initialMusic;
   private context: AudioContext | null = null;
   private master: GainNode | null = null;
   private active: Voice | null = null;
@@ -22,7 +26,9 @@ export class SoundtrackPlayer {
   private silenceTimer: ReturnType<typeof setTimeout> | null = null;
   private regionCandidate: SoundtrackZone | null = null;
   private position: Position = { x: -8277, y: 0, z: 0 };
-  private sequence = new SoundtrackSequence();
+  private sequence: SoundtrackSequence;
+  private firstPlay = true;
+  private pendingTrack?: Soundtrack;
   private request = 0;
   private wantsPlayback = true;
   private disposed = false;
@@ -34,6 +40,7 @@ export class SoundtrackPlayer {
   constructor(notify: (state: MusicState) => void, makeAudio = () => new Audio(), makeContext = () => new AudioContext(), random = Math.random) {
     this.notify = notify; this.makeAudio = makeAudio; this.makeContext = makeContext;
     this.random = random;
+    this.sequence = new SoundtrackSequence(random);
   }
   private ensureContext() {
     if (!this.context) {
@@ -67,6 +74,23 @@ export class SoundtrackPlayer {
     this.emit({ volume }); this.applyVolume();
   }
   setMuted(muted: boolean) { this.emit({ muted }); this.applyVolume(); }
+  setMode(mode: PlayMode) {
+    this.emit({ mode });
+    if (this.active) this.active.audio.loop = mode === 'repeat';
+    if (mode !== 'spaced' && this.state.status === 'silence') void this.next();
+  }
+  /** Restore a selection without opening an audio context or bypassing pause. */
+  cue(track: Soundtrack, seconds = 0) {
+    if (!this.firstPlay || this.incoming) return;
+    this.sequence.markPlayed(track);
+    this.emit({ track, elapsed: Number.isFinite(seconds) && seconds > 0 && seconds < track.durationSeconds ? seconds : 0 });
+  }
+  seek(seconds: number) {
+    if (!this.state.track || !Number.isFinite(seconds)) return;
+    const elapsed = Math.max(0, Math.min(this.state.track.durationSeconds, seconds));
+    if (this.active) this.active.audio.currentTime = elapsed;
+    this.emit({ elapsed });
+  }
   private applyVolume() {
     if (this.master && this.context) this.master.gain.setTargetAtTime(this.state.muted ? 0 : this.state.volume, this.context.currentTime, .12);
   }
@@ -82,8 +106,14 @@ export class SoundtrackPlayer {
   private fade(voice: Voice, target: number, seconds: number) {
     if (!this.context) return;
     const now = this.context.currentTime;
-    voice.gain.gain.cancelAndHoldAtTime(now);
-    voice.gain.gain.linearRampToValueAtTime(target, now + seconds);
+    const volume = voice.gain.gain;
+    if (volume.cancelAndHoldAtTime) volume.cancelAndHoldAtTime(now);
+    else {
+      const current = volume.value;
+      volume.cancelScheduledValues(now);
+      volume.setValueAtTime(current, now);
+    }
+    volume.linearRampToValueAtTime(target, now + seconds);
   }
   private clearSilence() {
     if (this.silenceTimer !== null) clearTimeout(this.silenceTimer);
@@ -95,7 +125,8 @@ export class SoundtrackPlayer {
     for (const current of this.voices) this.release(current);
     this.active = null;
     this.clearSilence();
-    this.emit({ status: 'silence', track: null });
+    this.emit({ status: 'silence', track: null, elapsed: 0 });
+    if (this.state.mode !== 'spaced') { void this.next(); return; }
     this.silenceTimer = setTimeout(() => {
       this.silenceTimer = null;
       if (this.wantsPlayback && !this.disposed) void this.next();
@@ -117,7 +148,7 @@ export class SoundtrackPlayer {
       const zone = soundtrackZone(this.position, this.state.zone);
       if (zone === this.state.zone) return;
       this.emit({ zone });
-      if (this.wantsPlayback && (this.state.status === 'playing' || this.state.status === 'loading')) void this.next();
+      if (this.wantsPlayback && this.state.mode !== 'repeat' && (this.state.status === 'playing' || this.state.status === 'loading')) void this.next();
     }, 3500);
   }
   async play(track?: Soundtrack) {
@@ -133,14 +164,20 @@ export class SoundtrackPlayer {
       this.ensureContext();
       // Called directly from the user's click, preserving mobile audio activation.
       const resumed = this.context!.resume();
-      const selected = track ?? (this.state.status === 'paused' && this.active?.track.zone === this.state.zone
-        ? this.active.track : this.sequence.next(this.state.zone, this.position));
+      const resume = this.state.status === 'paused' ? this.active?.track : undefined;
+      const cued = this.firstPlay ? this.state.track : null;
+      const selected = track ?? this.pendingTrack ?? resume ?? cued ?? (this.firstPlay && this.state.zone === 'solar'
+        ? openingTheme : this.sequence.next(this.state.zone, this.position));
+      this.pendingTrack = selected;
       if (this.active?.track.id === selected.id) {
         await Promise.all([resumed, this.active.audio.play()]);
         if (ticket !== this.request || !this.wantsPlayback) return;
+        this.pendingTrack = undefined;
         this.fade(this.active, 1, 1.5); this.emit({ status: 'playing', error: false }); return;
       }
       const audio = this.makeAudio(); audio.preload = 'auto'; audio.src = selected.src;
+      const startAt = selected.id === cued?.id ? this.state.elapsed : 0;
+      if (startAt > 0) audio.currentTime = startAt;
       const source = this.context!.createMediaElementSource(audio);
       const gain = this.context!.createGain(); gain.gain.value = 0;
       source.connect(gain); gain.connect(this.master!);
@@ -152,16 +189,22 @@ export class SoundtrackPlayer {
         if (this.voices.has(voice)) this.release(voice); return;
       }
       const previous = this.active;
-      this.active = voice; this.incoming = null;
-      this.fade(voice, 1, previous ? CROSSFADE_SECONDS : 4);
+      this.active = voice; this.incoming = null; this.pendingTrack = undefined; this.firstPlay = false;
+      audio.loop = this.state.mode === 'repeat';
+      this.fade(voice, 1, previous ? CROSSFADE_SECONDS : startAt > 0 ? .45 : 2);
       if (previous) { this.fade(previous, 0, CROSSFADE_SECONDS); this.retire(previous, CROSSFADE_SECONDS); }
       this.sequence.markPlayed(selected);
+      audio.ontimeupdate = () => {
+        const elapsed = Math.floor(audio.currentTime);
+        if (voice === this.active && this.state.elapsed !== elapsed) this.emit({ elapsed });
+      };
       audio.onended = () => this.beginSilence(voice);
       audio.onerror = () => {
         if (this.active !== voice) return;
-        this.pause(); this.emit({ status: 'error', error: true });
+        this.pause(); this.release(voice); this.active = null;
+        this.emit({ status: 'error', track: null, elapsed: 0, error: true });
       };
-      this.emit({ status: 'playing', track: selected, error: false });
+      this.emit({ status: 'playing', track: selected, elapsed: Math.floor(startAt), error: false });
     } catch (error) {
       if (ticket !== this.request || this.disposed) return;
       if (this.incoming) { this.release(this.incoming); this.incoming = null; }
@@ -169,13 +212,14 @@ export class SoundtrackPlayer {
       if (!stillPlaying && error instanceof Error && error.name === 'NotAllowedError') {
         this.emit({ status: 'waiting', enabled: true, error: false }); return;
       }
+      this.pendingTrack = undefined;
       if (!stillPlaying) this.wantsPlayback = false;
       this.emit({ status: stillPlaying ? 'playing' : 'error', enabled: !!stillPlaying, error: true });
     }
   }
   next() { return this.play(this.sequence.next(this.state.zone, this.position)); }
   pause() {
-    this.wantsPlayback = false; ++this.request;
+    this.wantsPlayback = false; this.pendingTrack = undefined; ++this.request;
     this.clearSilence();
     if (this.regionTimer) clearTimeout(this.regionTimer);
     this.regionTimer = null; this.regionCandidate = null;

@@ -27,12 +27,11 @@ test('background sky computation returns transferable pixels and prepared catalo
 
 test('travel near the reported central position keeps stars and retains the sharper sky during playback', async () => {
   const moduleUrl = new URL('../lib/rendering/sky-compute.worker.ts', import.meta.url).href;
-  const catalogueUrl = new URL('../lib/rendering/model-star-catalog.ts', import.meta.url).href;
   const worker = new Worker(`
     const { parentPort } = require('node:worker_threads');
     globalThis.self = { postMessage(data, options) { parentPort.postMessage(data, options?.transfer); } };
-    Promise.all([import(${JSON.stringify(moduleUrl)}),import(${JSON.stringify(catalogueUrl)})]).then(([,catalogue]) => {
-      self.onmessage({data:{catalogue:catalogue.modelPopulationEmitters}});
+    import(${JSON.stringify(moduleUrl)}).then(() => {
+      self.onmessage({data:{catalogue:[],includeModel:true}});
       parentPort.on('message', data => self.onmessage({data}));
     });
   `, {eval:true});
@@ -57,6 +56,13 @@ test('travel near the reported central position keeps stars and retains the shar
     assert.ok(moved[0].sources.filter(source=>source.apparentVisualMagnitude<12.4).length>1000);
     assert.equal(moved[0].sources[0].preparationTimeYears,2000);
     assert.notEqual(moved[0].sources[0].distanceParsec,first[0].sources[0].distanceParsec);
+    worker.postMessage({catalogue:[{id:'new-target',positionParsec:{x:-172,y:1.5,z:0},
+      absoluteVisualMagnitude:1,effectiveTemperatureKelvin:5800,role:'observed-bright-star'}],includeModel:true});
+    const selected=await request({...initial,id:4,position:moved[0].position,timeYears:2000,width:32,catalogueVersion:2,layer:'points'});
+    assert.deepEqual(selected.map(message=>message.kind),['points','ack']);
+    assert.equal(selected[0].sources[0].id,'new-target');
+    assert.equal(selected[0].sources.length,moved[0].sources.length+1);
+    assert.deepEqual(selected[0].sources[1],moved[0].sources[0]);
   } finally { await worker.terminate(); }
 });
 

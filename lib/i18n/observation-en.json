@@ -99,7 +99,7 @@
   "显示色彩": "Display colour",
   "观测映射": "Observational",
   "沉浸增强": "Enhanced",
-  "沉浸增强只提高相机画面的色彩分离和局部对比度，不改变天体位置、距离、星数、银河宽度或尘埃消光。": "Enhancement increases colour separation and local contrast in camera views. It does not change object positions, distances, star counts, galactic width or dust extinction.",
+  "沉浸增强为相机画面的暗部加入冷色，突出暖色星光和尘埃纹理。切换色彩不会改变天体的位置、距离、数量或尘埃消光。": "Immersive colour cools the shadows and brings out warm starlight and dust structure in camera views. Object positions, distances, counts and dust extinction stay the same.",
   "深空观测影像来自欧洲南方天文台、哈勃望远镜及巡天项目，只在可见光相机模式显示。辨认尺度增强会放大角尺寸过小的影像，但不会改变物理模型；关闭后恢复计算角尺度。": "Deep-sky photographs come from ESO, Hubble and sky surveys and appear only in visible-light camera mode. Optional enlargement makes small images easier to recognise without changing the physical model. Turn it off to restore calculated angular sizes.",
   "显示曝光": "Display exposure",
   "级": "stops",

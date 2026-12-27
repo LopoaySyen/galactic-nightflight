@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSkyPointerController } from '../lib/rendering/sky-pointer.ts';
+import { createSkyPointerController, zoomField } from '../lib/rendering/sky-pointer.ts';
 const down={pointerId:7,pointerType:'mouse',clientX:100,clientY:200,buttons:1,button:0,isPrimary:true};
 
 test('a single click ends before picking; subsequent unpressed motion cannot pan',()=>{
@@ -39,4 +39,34 @@ test('touch taps work and unrelated pointers cannot move or finish the active po
   assert.equal(pointer.move({...down,pointerId:8,clientX:500}),null);
   assert.equal(pointer.end({...down,pointerId:8}),null);
   assert.equal(pointer.end({...down,clientX:101}).pointerType,'touch');
+});
+
+test('pinch zoom transfers control to either remaining finger without a jump or accidental pick', () => {
+  for (const liftFirst of [true, false]) {
+    const pointer = createSkyPointerController();
+    const a = { ...down, pointerType: 'touch' };
+    const b = { ...a, pointerId: 8, isPrimary: false, clientX: 180 };
+    assert.ok(pointer.begin(a));
+    assert.ok(pointer.begin(b));
+    assert.equal(pointer.begin({ ...b, pointerId: 9 }), false);
+    const spread = { ...a, clientX: 20 };
+    assert.deepEqual(pointer.move(spread), { zoom: .5 });
+    assert.equal(pointer.end(liftFirst ? spread : b), null);
+    const rest = liftFirst ? b : spread;
+    assert.equal(pointer.activePointerId, rest.pointerId);
+    assert.equal(pointer.secondPointerId, null);
+    assert.deepEqual(pointer.move({ ...rest, clientX: rest.clientX + 3 }), { deltaX: 3, deltaY: 0, started: false });
+    assert.ok(pointer.end(rest).dragged);
+    assert.equal(pointer.activePointerId, null);
+  }
+});
+
+test('projected zoom is reversible at large fields and respects telescope limits', () => {
+  for (const width of [.2, 5, 90, 138]) {
+    const half = zoomField(width, .5);
+    assert.ok(Math.abs(zoomField(half, 2) - width) < 1e-9);
+    assert.ok(Math.abs(Math.tan(half * Math.PI / 360) / Math.tan(width * Math.PI / 360) - .5) < 1e-9);
+  }
+  assert.equal(zoomField(.04, .2), .03);
+  assert.equal(zoomField(110, 3), 140);
 });

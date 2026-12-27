@@ -78,16 +78,12 @@ export function prepareGalaxyPointSources(
     );
     if (unextinguishedMagnitude > preliminaryMagnitudeLimit) continue;
     const sky = projectRelativePositionToSky(relativePosition);
-    const currentExtinctionMagnitude = integrateVisualExtinctionMagnitude(
-      observerPositionParsec,
-      emitterPositionParsec,
-      distanceParsec < 800 ? 8 : distanceParsec < 4_000 ? 12 : 18,
-    );
-    const extinctionMagnitude =
-      emitter.role === "observed-bright-star"
-        ? currentExtinctionMagnitude -
-          currentReferenceExtinction(emitter)
-        : currentExtinctionMagnitude;
+    const measured = emitter.role === "observed-bright-star";
+    // At the catalogue epoch the two paths from the solar reference coincide.
+    const extinctionMagnitude = measured && solarSeparation === 0 && simulationTimeYears === 0 ? 0 :
+      integrateVisualExtinctionMagnitude(observerPositionParsec, emitterPositionParsec,
+        distanceParsec < 800 ? 8 : distanceParsec < 4_000 ? 12 : 18,
+      ) - (measured ? currentReferenceExtinction(emitter) : 0);
     const apparentVisualMagnitude = unextinguishedMagnitude + extinctionMagnitude;
     const sourceRgb = benchmarkLinearRgbFromTemperature(
       emitter.effectiveTemperatureKelvin,

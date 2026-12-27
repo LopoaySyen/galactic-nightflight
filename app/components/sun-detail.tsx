@@ -1,3 +1,4 @@
+import { ObjectHeading } from './sky-collection';
 import {useObservationLanguage} from './observation-language';
 import {sunStar,directionToSun} from '@/lib/rendering/solar-star';
 import {earthSolarNoon,EARTH_MIN_DATE,EARTH_MAX_DATE,type EarthSettings,type EarthObservation} from '@/lib/rendering/earth-observer';
@@ -8,7 +9,9 @@ export function SunDetail({observer,timeYears,onClose,onCentre,onVisit,onEarth,e
   const direction=earthView?.sunDirection??directionToSun(observer,timeYears),distance=earthView?earthView.distanceAu/(648000/Math.PI):direction?Math.hypot(direction.x,direction.y,direction.z):0;
   const format=(value:number)=>value.toLocaleString(locale,{maximumFractionDigits:3});
   return <aside className="star-detail" aria-label={en?'Sun details':'太阳资料'}>
-    <div className="star-detail-heading"><div><span>{en?'OUR SOLAR SYSTEM’S STAR':'太阳系的恒星'}</span><h2>{en?'Sun':'太阳'}</h2><small>{en?'Sol':'Sun · Sol'}</small></div><button onClick={onClose} aria-label={en?'Close Sun details':'关闭太阳资料'}>×</button></div>
+    <ObjectHeading key="sun" id="sun" onClose={onClose} closeLabel={en?'Close Sun details':'关闭太阳资料'}>
+      <span>{en?'OUR SOLAR SYSTEM’S STAR':'太阳系的恒星'}</span><h2>{en?'Sun':'太阳'}</h2><small>{en?'Sol':'Sun · Sol'}</small>
+    </ObjectHeading>
     <p className="star-detail-summary">{en?'The Sun is a G2 V main-sequence star. It produces energy by fusing hydrogen into helium in its core and supplies the light and heat that sustain life on Earth.':'太阳是一颗 G2 V 型主序星。核心中的氢聚变为氦，释放能量，为地球提供维持生命所需的光和热。'}</p>
     {earthSettings&&earthView&&<section className="earth-observer-controls" aria-label={en?'Earth observing location':'地球观测位置'}>
       <h3>{en?'Observe from Earth':'站在地球看太阳'}</h3>

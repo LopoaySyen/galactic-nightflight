@@ -17,7 +17,7 @@ uniform float elapsedYears, atmosphere, mode, exposure, daylightPenalty, pixelRa
 uniform float scintillationTime, scintillationEnabled;
 uniform float allSky, distanceCut;
 varying vec3 starColour;
-varying float signal, diameter, pulse;
+varying float signal, diameter, pulse, glint;
 ${scintillationGlsl}
 ${pointLensGlsl}
 void main() {
@@ -31,6 +31,7 @@ void main() {
   float altitude = asin(clamp(dot(direction,zenith),-1.0,1.0)) * 57.295779513;
   float attenuation = 0.0;
   pulse = 1.0;
+  glint = 0.0;
   if (atmosphere > 0.5) {
     float airMass = clamp(1.0/(sin(radians(max(0.0,altitude))) + 0.50572 * pow(max(0.0,altitude)+6.07995,-1.6364)),1.0,40.0);
     float extinction = atmosphere > 1.5 ? (mode > 2.5 ? 0.14 : 0.38) : (mode > 2.5 ? 0.07 : 0.18);
@@ -49,17 +50,24 @@ void main() {
   float white = mode < 0.5 ? clamp(0.64-0.12*signal,0.52,0.64) : mode < 1.5 ? 0.72 : clamp(0.46-0.2*signal,0.24,0.46);
   vec3 spectrum = mode > 2.5 ? vec3(1.0,0.56+colour.r*0.18,0.72+colour.b*0.12) : colour;
   starColour = pow(mix(spectrum,vec3(1.0),white),vec3(1.0/2.2));
-  diameter = (signal > 0.15 ? 14.0 : 4.0) * pixelRatio;
+  // Only the brightest camera sources resolve a diffraction pattern.
+  if (mode>1.5 && mode<2.5 && allSky<0.5) glint = 1.0-smoothstep(-0.5,3.2,apparent);
+  diameter = (signal > 0.15 ? 14.0 + glint*34.0 : 4.0) * pixelRatio;
   gl_PointSize=diameter; gl_Position=vec4(screen,0.0,1.0);
 }`;
 const fragmentSource = `precision highp float;
 varying vec3 starColour;
-varying float signal, diameter, pulse;
+varying float signal, diameter, pulse, glint;
 uniform float pixelRatio;
 void main() {
-  float radius=length(gl_PointCoord-vec2(0.5))*diameter/pixelRatio;
+  vec2 offset=(gl_PointCoord-vec2(0.5))*diameter/pixelRatio;
+  float radius=length(offset);
   float core=exp(-0.5*pow(radius/(0.38+0.17*signal),2.0))*pow(signal,0.36);
   float glow=signal>0.15 ? 0.065*signal*exp(-radius*radius/8.0) : 0.0;
+  if(glint>0.0) {
+    float axis=min(abs(offset.x),abs(offset.y));
+    glow+=glint*signal*(0.24*exp(-radius*0.23)+0.50*exp(-axis*2.4-radius*.16));
+  }
   float alpha=clamp((core+glow)*pulse,0.0,1.0);
   if(alpha<0.002) discard;
   gl_FragColor=vec4(starColour*alpha,alpha);

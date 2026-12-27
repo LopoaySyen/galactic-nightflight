@@ -105,12 +105,14 @@ export function projectGroundTexturePixels(
 export function projectPlanetTerrainPixels(
   panorama: GroundTextureRaster, ground: GroundTextureRaster, camera: ViewCamera,
   width: number, height: number, inclinationDegrees: number, daylight: number,
-  exposureStops = 0, frame:LocalFrame=planetaryFrame(inclinationDegrees),
+  exposureStops = 0, frame:LocalFrame=planetaryFrame(inclinationDegrees), immersive=false,
 ): Uint8ClampedArray {
   const pixels = new Uint8ClampedArray(width * height * 4);
   const basis = createCameraBasis(camera);
   const tangent = Math.tan(camera.horizontalFieldOfViewDegrees * Math.PI / 360);
-  const lighting = (0.09 + 0.86 * daylight) * 2 ** (exposureStops * 0.45);
+  const illumination = (0.09 + 0.86 * daylight) * 2 ** (exposureStops * 0.45);
+  const nightTint = immersive ? (1 - daylight) ** 5 : 0;
+  const lighting = [.28, 1.15, 2.25].map(gain => illumination * (1 + gain * nightTint));
   const smoothstep = (a: number, b: number, x: number) => {
     const t = clamp((x-a)/(b-a), 0, 1); return t*t*(3-2*t);
   };
@@ -140,14 +142,14 @@ export function projectPlanetTerrainPixels(
     const distant = sample(panorama, Math.atan2(ray.y,ray.x)/(2*Math.PI)+0.5,
       0.5-Math.asin(clamp(ray.z,-1,1))/Math.PI, false);
     const base = ray.z < 0 ? [0.002+0.078*daylight,0.004+0.091*daylight,0.007+0.103*daylight] : [0,0,0];
-    const colour = base.map((channel,i) => channel*(1-distant[3])+distant[i]*lighting*distant[3]);
+    const colour = base.map((channel,i) => channel*(1-distant[3])+distant[i]*lighting[i]*distant[3]);
     let alpha = distant[3]+(ray.z<0 ? 1 : 0)*(1-distant[3]);
     if (ray.z < -0.002) {
       const hitX=ray.x*1.65/-ray.z, hitY=ray.y*1.65/-ray.z;
       const blend=(1-smoothstep(35,180,Math.hypot(hitX,hitY)))*smoothstep(0.002,0.035,-ray.z);
       if (blend > 0) {
         const near=sample(ground,hitX/17+0.173,hitY/17+0.417,true);
-        for (let i=0;i<3;i++) colour[i]=colour[i]*(1-blend)+near[i]*lighting*blend;
+        for (let i=0;i<3;i++) colour[i]=colour[i]*(1-blend)+near[i]*lighting[i]*blend;
         alpha=Math.max(alpha,blend);
       }
     }

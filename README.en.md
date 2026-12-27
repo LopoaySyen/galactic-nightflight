@@ -94,13 +94,17 @@ In “View”, choose “Orion Nebula · Close-up”. The camera view opens with
 | **Set the atmosphere** | Choose space, a clear Earth-like atmosphere or light haze. Adjust the local illuminating star's altitude and azimuth to compare night, twilight and day. |
 | **Change visual response** | Compare naked-eye, dark-adapted, visible-camera and near-infrared displays. Photographic overlays and immersive enhancement have separate controls. |
 | **Find objects** | Search loaded objects by name or catalogue identifier. Select observed stars, nebulae, clusters and galaxies to inspect available data and sources. |
-| **Observe without clutter** | Collapse panels, explore a full-screen sky and see terrain projected with the camera. A repeatable tutorial introduces the controls. |
+| **Favourites** | Use the star button in the details panel to save an object in this browser. Open **Find objects → Favourites** to locate it again from your current viewpoint. |
+| **Deep sky tour** | Explore eight objects, or select a photograph in “All stops”. Exit to restore the previous view and settings. “Explore here” keeps the current view and opens the object details. |
+| **Sky photos** | Use the camera button to preview and download a PNG with the viewing angles and photo credits. The browser creates the image locally and leaves out the controls. |
+| **Observe without clutter** | Hide controls and optionally enter full screen in supported browsers. Use “Show controls” to return. |
+| **Night music** | Preview *First Light* on the homepage, then continue listening as you enter the sky. Scrub through a track, pick any of [15 pieces](public/music/README.md), or choose quiet gaps, continuous play or repeat. |
 
-Scrolling and navigation on the homepage drive a continuous star-flight scene. Motion can be paused and respects the system's reduced-motion preference. Homepage photography and effects serve the project introduction.
+The opening scene combines ESO/S. Brunier’s Milky Way panorama with a simulated planet, clouds and sunrise. You can pause motion. With reduced motion enabled, the homepage shows a still and the tour waits for you to start playback.
 
 ## Start observing
 
-1. **Open the observatory and follow the guide.** The [observatory](https://nightflight.xelope.fun/observe?lang=en) offers a seven-step tutorial on first visit. Reopen it with “Tutorial” in the bottom toolbar.
+1. **Look around.** Open the [observatory](https://nightflight.xelope.fun/observe?lang=en). Drag to turn, then pinch or scroll to zoom. A brief hint appears on your first visit. Open “Tutorial” in the bottom toolbar for a seven-step guide.
 2. **Change position and compare the sky.** Open “Position” and move from the solar neighbourhood to the inner disc or above the plane. Buttons on the left change where you look; the position panel changes where you are.
 3. **Choose your observing conditions.** Open “View” to adjust visual response, twilight and atmosphere. Start with time paused to compare parallax, then play to explore motion.
 
@@ -117,12 +121,14 @@ Scrolling and navigation on the homepage drive a continuous star-flight scene. M
 
 These presets define galactic coordinates. The planetary terrain is a hypothetical observing environment.
 
+To start the tour, open `/observe?lang=en&tour=m42` on your site. Each stop lasts 18 seconds. With the sky focused, press Space to pause or resume and use the left and right arrows to change stops. Dragging or zooming pauses the tour. The URL stores the selected stop. Opening it again starts from the default observing position.
+
 ### Common controls
 
 | Input | Action |
 | --- | --- |
 | Hold and drag the sky / touch and drag | Turn the view |
-| Mouse wheel | Change the field of view |
+| Mouse wheel, pinch or zoom buttons | Change the field of view |
 | Click a queryable object | Open stellar or deep-sky information |
 | `/` | Open object search |
 | `Esc` | Close search or object selection |

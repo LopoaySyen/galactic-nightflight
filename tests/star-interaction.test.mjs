@@ -60,7 +60,7 @@ test('wide-field photographs use their actual field and have finite sky-aligned 
 });
 
 test('M31 photograph and non-photographic outline retain the same celestial orientation after movement',async()=>{
-  const {cataloguedExtragalacticSources,prepareExtragalacticSources,projectPreparedExtragalacticSources}=await import('../lib/rendering/extragalactic-catalog.ts');
+  const {cataloguedExtragalacticSources,prepareExtragalacticSources,projectPreparedExtragalacticSources,projectExtragalacticSources}=await import('../lib/rendering/extragalactic-catalog.ts');
   const {projectExtendedAxis}=await import('../lib/rendering/extended-source-frame.ts');
   const m31=cataloguedExtragalacticSources.find(source=>source.id==='m31');
   const photo=deepSkyImageSources.find(source=>source.id==='m31-image');
@@ -73,6 +73,7 @@ test('M31 photograph and non-photographic outline retain the same celestial orie
     const camera={azimuthDegrees:100.5,elevationDegrees:-17.6,horizontalFieldOfViewDegrees:104};
     const outline=projectPreparedExtragalacticSources(prepareExtragalacticSources([m31],observer),camera,1200,800,position)[0];
     assert.ok(outline);
+    assert.deepEqual(projectExtragalacticSources([m31],observer,camera,1200,800,position)[0],outline);
     const relative={x:photo.positionParsec.x-position.x,y:photo.positionParsec.y-position.y,z:photo.positionParsec.z-position.z};
     const axis=projectExtendedAxis(relative,photoMajor,m31.majorPhysicalDiameterParsec,camera,1200,800);
     const dot=(axis.x*outline.majorCanvasX+axis.y*outline.majorCanvasY)/(Math.hypot(axis.x,axis.y)*Math.hypot(outline.majorCanvasX,outline.majorCanvasY));

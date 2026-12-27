@@ -1743,7 +1743,7 @@ body:has(.nf-home) {height:auto;min-height:100vh;overflow:visible;}
 .planetarium-shell[lang="en"] .star-detail h2 {overflow-wrap:normal;}
 @media(max-width:720px){
  .observatory-header-actions {top:18px;right:12px;gap:5px;}
- .observatory-header-actions button {padding:8px 10px;font-size:12px;}
+ .observatory-header-actions > button {padding:8px 10px;font-size:12px;}
  .planetarium-topbar {padding-right:175px;}
  .planetarium-shell[lang="en"] .planetarium-brand strong {font-size:13px;max-width:116px;line-height:1.35;}
  .planetarium-shell[lang="en"] .planetarium-brand small {font-size:10px;}

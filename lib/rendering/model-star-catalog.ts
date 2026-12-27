@@ -2,11 +2,8 @@ import type { PointSourceSample } from "./contracts.ts";
 import { circularVelocityAtPosition } from "../physics/kinematics.ts";
 import { BAR_ANGLE_RADIANS, spiralArmField } from './galaxy-radiance.ts';
 
-const THIN_DISC_COUNT = 122_880;
-const THICK_DISC_COUNT = 24_576;
-const BAR_AND_BULGE_COUNT = 24_576;
-const NUCLEAR_COMPONENT_COUNT = 8_192;
-const HALO_COUNT = 4_096;
+import { THIN_DISC_COUNT, THICK_DISC_COUNT, BAR_AND_BULGE_COUNT, NUCLEAR_COMPONENT_COUNT, HALO_COUNT } from "./star-population.ts";
+export { observedRenderingAnchors } from "./star-population.ts";
 
 function haltonValue(index: number, base: number): number {
   let fraction = 1;
@@ -235,16 +232,3 @@ export const modelPopulationEmitters: readonly PointSourceSample[] = [
     createHaloStar(offset + 1),
   ),
 ];
-
-/** A magnitude-selected solar catalogue is not a spatial density census.
- * Keep prominent real anchors, nearby stars and a searched target everywhere.
- * The fainter naked-eye catalogue is blended locally by the point preparation.
- */
-export function observedRenderingAnchors(stars: readonly PointSourceSample[], selectedId?: string | null) {
-  return stars.flatMap(source => {
-    if (source.id === selectedId || source.observedData?.catalog === 'nearby-simbad') return [source];
-    const magnitude = source.observedData?.referenceApparentMagnitude ?? Infinity;
-    if (source.observedData?.catalog === 'gaia-dr3' || magnitude > 6.5) return [];
-    return [magnitude <= 3.5 ? source : {...source, solarNeighbourhoodOnly: true}];
-  });
-}

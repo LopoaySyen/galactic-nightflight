@@ -36,7 +36,7 @@ export function createCompactGpuRenderer(canvas:HTMLCanvasElement):CompactGpuRen
   };
   const geometry=program(kerrGeometryFragment),display=program(kerrDisplayFragment);
   const buffer=gl.createBuffer()!;gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,-1,1,1,-1,1,1]),gl.STATIC_DRAW);
-  const use=(p:WebGLProgram)=>{gl.useProgram(p);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);const a=gl.getAttribLocation(p,'position');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);};
+  const bindProgram=(p:WebGLProgram)=>{gl.useProgram(p);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);const a=gl.getAttribLocation(p,'position');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);};
   const gu=Object.fromEntries(['forward','cameraRight','cameraUp','observer','tangentFov','spin','innerRadius'].map(n=>[n,gl.getUniformLocation(geometry,n)]));
   const names=['hit0','hit1','hit2','escapeRay','discTemperature','thermal','sky','stars'];
   const du=Object.fromEntries([...names,'innerRadius','spin','phase','exposure','backgroundExposure','bolometric','artistic'].map(n=>[n,gl.getUniformLocation(display,n)]));
@@ -51,7 +51,7 @@ export function createCompactGpuRenderer(canvas:HTMLCanvasElement):CompactGpuRen
   upload(5,1024,3,thermalSpectrumTexture());upload(6,1,1,new Uint8Array([0,0,0,255]));upload(7,1,1,new Uint8Array([0,0,0,255]));
   const framebuffer=gl.createFramebuffer()!;
   let mapWidth=0,mapHeight=0,geometryKey='',profileKey='',phase=0,spin=.7,active=false,art=false;
-  const draw=()=>{if(!active||gl.isContextLost())return;gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,canvas.width,canvas.height);use(display);gl.uniform1f(du.phase,phase);for(let i=0;i<8;i++){bind(i);gl.uniform1i(du[names[i]],i);}gl.drawArrays(gl.TRIANGLES,0,6);};
+  const draw=()=>{if(!active||gl.isContextLost())return;gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,canvas.width,canvas.height);bindProgram(display);gl.uniform1f(du.phase,phase);for(let i=0;i<8;i++){bind(i);gl.uniform1i(du[names[i]],i);}gl.drawArrays(gl.TRIANGLES,0,6);};
   return {
     setSky(pixels,width,height){upload(6,width,height,pixels);},
     setStars(source){
@@ -82,14 +82,14 @@ export function createCompactGpuRenderer(canvas:HTMLCanvasElement):CompactGpuRen
           gl.drawBuffers([0,1,2,3].map(i=>gl.COLOR_ATTACHMENT0+i));
           if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw new Error('Kerr ray framebuffer unavailable');
         }
-        use(geometry);gl.viewport(0,0,mw,mh);
+        bindProgram(geometry);gl.viewport(0,0,mw,mh);
         for(const [name,v] of [['forward',basis.forward],['cameraRight',basis.right],['cameraUp',basis.up],['observer',relative]] as const)gl.uniform3f(gu[name],v.x,v.y,v.z);
         const tangent=Math.tan(camera.horizontalFieldOfViewDegrees*Math.PI/360);gl.uniform2f(gu.tangentFov,tangent,tangent*height/width);gl.uniform1f(gu.spin,spin);gl.uniform1f(gu.innerRadius,kerrIsco(spin));
         gl.drawArrays(gl.TRIANGLES,0,6);geometryKey=key;
       }
       const pk=[object.massSolar,spin,ratio].join('|');
       if(pk!==profileKey){const p=kerrDiscProfile(object.massSolar,spin,ratio);bind(4);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,1024,1,0,gl.RGBA,gl.FLOAT,p.temperatures);profileKey=pk;}
-      use(display);gl.uniform1f(du.innerRadius,kerrIsco(spin));gl.uniform1f(du.spin,spin);gl.uniform1f(du.exposure,exposure);gl.uniform1f(du.backgroundExposure,backgroundExposure);gl.uniform1f(du.bolometric,bolometric?1:0);gl.uniform1f(du.artistic,artistic?1:0);draw();return true;
+      bindProgram(display);gl.uniform1f(du.innerRadius,kerrIsco(spin));gl.uniform1f(du.spin,spin);gl.uniform1f(du.exposure,exposure);gl.uniform1f(du.backgroundExposure,backgroundExposure);gl.uniform1f(du.bolometric,bolometric?1:0);gl.uniform1f(du.artistic,artistic?1:0);draw();return true;
     },
     // One display orbit at 10 GM/c² takes 30 seconds; physical periods are shown in the UI.
     animateDisc(seconds){if(active&&art){phase+=seconds*2*Math.PI*(10**1.5+spin)/30;draw();}},

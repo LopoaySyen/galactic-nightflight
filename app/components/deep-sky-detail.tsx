@@ -1,3 +1,4 @@
+import { ObjectHeading } from './sky-collection';
 import { useObservationLanguage } from './observation-language';
 import type {DeepSkyTarget} from '@/lib/rendering/sky-object-catalog';
 import type {Vector3} from '@/lib/physics/vector';
@@ -7,7 +8,9 @@ export function DeepSkyDetail({target,observer,onClose,onCentre}:{target:DeepSky
   const referenceDistance=Math.hypot(target.positionParsec.x+8277,target.positionParsec.y,target.positionParsec.z);
   const distance=Math.hypot(target.positionParsec.x-observer.x,target.positionParsec.y-observer.y,target.positionParsec.z-observer.z);
   return <aside className="star-detail deep-sky-detail" aria-label={t("选中星云、星团或星系的资料")}>
-    <div className="star-detail-heading"><div><span>{t(target.kind)}{t(" · 目录天体")}</span><h2>{language==='en'&&target.nameEn?target.nameEn:t(target.name)}</h2></div><button type="button" onClick={onClose} aria-label={t("关闭天体详情")}>×</button></div>
+    <ObjectHeading key={target.id} id={target.id} onClose={onClose} closeLabel={t("关闭天体详情")}>
+      <span>{t(target.kind)}{t(" · 目录天体")}</span><h2>{language==='en'&&target.nameEn?target.nameEn:t(target.name)}</h2>
+    </ObjectHeading>
     <p>{language==='en'&&target.descriptionEn?target.descriptionEn:t(target.description)}</p>
     {target.image?.redshift?<dl><div><dt>{language==='en'?'Source redshift':'背景源红移'}</dt><dd>{target.image.redshift}</dd></div><div><dt>{language==='en'?'Angular-diameter distance for projection':'用于投影的角直径距离'}</dt><dd>{number(referenceDistance/1e6)} Mpc</dd></div></dl>:<>
     <p className="object-unit-note">{t("光年是光在一年中传播的距离。下列数值越大表示越远，没有优劣之分；参考距离从太阳附近计算，当前距离从你的观察位置计算。")}</p>

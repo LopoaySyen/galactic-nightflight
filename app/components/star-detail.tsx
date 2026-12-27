@@ -1,3 +1,4 @@
+import { ObjectHeading } from './sky-collection';
 import { useObservationLanguage } from './observation-language';
 import type {PointSourceSample} from '@/lib/rendering/contracts';
 import type {Vector3} from '@/lib/physics/vector';
@@ -12,10 +13,15 @@ export function StarDetail({source,observer,timeYears,onClose,onCentre}:{source:
   const distance=Math.hypot(position.x-observer.x,position.y-observer.y,position.z-observer.z);
   const yale=data.catalog==='yale-hipparcos';
   const nearby=data.catalog==='nearby-simbad';
-  const title=source.displayName?starName(source.displayName,language,source.id):yale&&data.catalogueIdentifier?t(`依巴谷 ${data.catalogueIdentifier}`):t('盖亚实测恒星');
+  const title = source.displayName ? starName(source.displayName,language,source.id)
+    : data.catalogueIdentifier ? t(`依巴谷 ${data.catalogueIdentifier}`)
+    : data.henryDraperIdentifier ? `HD ${data.henryDraperIdentifier}`
+    : `${language === 'en' ? 'Gaia sample' : '盖亚样本'} ${source.id.replace('gaia-dr3-bright-', '')}`;
   const aliases=starAliases(source.id,source.displayName).filter(name=>name!==title);
   return <aside className="star-detail" aria-label={t("选中恒星的数据")}>
-    <div className="star-detail-heading"><div><span>{t("实测恒星")}</span><h2>{title}</h2>{source.displayName&&title!==source.displayName&&<small>{source.displayName}</small>}</div><button type="button" onClick={onClose} aria-label={t("关闭恒星详情")}>×</button></div>
+    <ObjectHeading key={source.id} id={source.id} onClose={onClose} closeLabel={t("关闭恒星详情")}>
+      <span>{t("实测恒星")}</span><h2>{title}</h2>{source.displayName&&title!==source.displayName&&<small>{source.displayName}</small>}
+    </ObjectHeading>
     <p className="star-detail-source">{nearby?(language==='en'?'SIMBAD · Nearby stellar supplement':'SIMBAD · 近邻恒星补充星表'):yale?t('耶鲁亮星表 · 依巴谷距离'):t('盖亚第三批公开数据 · 明亮恒星样本')}</p>
     {source.id==='hip-11767'&&<p className="star-detail-summary">{polarisDescription[language]}</p>}
     {source.id==='hip-70890'&&<p className="star-detail-summary">{language==='en'?'Proxima Centauri is a red dwarf about 4.25 light-years from the Sun, and its closest stellar neighbour. At magnitude 11.13 it is too faint for unaided eyes from the solar neighbourhood. You can still locate it here, or use camera mode to see its light.':'比邻星是一颗红矮星，距太阳约 4.25 光年，是离太阳最近的恒星。在太阳邻域，它的视星等为 11.13，肉眼无法看见；你仍可定位它，或切换到感光模式观看星光。'}</p>}

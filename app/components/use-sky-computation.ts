@@ -99,7 +99,7 @@ export function useSkyComputation(emitters: PointSourceSample[], position: Vecto
 
   useEffect(()=>{
     versionRef.current++;
-    pointsWorkerRef.current?.postMessage({catalogue:emitters});
+    pointsWorkerRef.current?.postMessage({catalogue:emitters, includeModel:true});
   },[emitters]);
   useEffect(()=>{
     const previous=latestRef.current;

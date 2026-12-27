@@ -45,21 +45,22 @@ export function spiralArmField(radiusParsec: number, azimuthRadians: number): nu
   return clamp(response, 0, 1.35);
 }
 
+export function cloudLatticeValue(a: number, b: number, c: number) {
+  let value = Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(c, 83492791);
+  value = Math.imul(value ^ (value >>> 13), 1274126177);
+  return ((value ^ (value >>> 16)) >>> 0) / 4294967295 * 2 - 1;
+}
+
 /** Smooth, bounded, fixed 3-D density fluctuations. These are a phenomenological
  * cloud model, not measured cloud identities or a fitted dust posterior. */
 function cloudDensityVariation(x: number, y: number, z: number): number {
   const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
   const smooth = (t: number) => t * t * (3 - 2 * t);
   const fx = smooth(x - ix), fy = smooth(y - iy), fz = smooth(z - iz);
-  const hash = (a: number, b: number, c: number) => {
-    let value = Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(c, 83492791);
-    value = Math.imul(value ^ (value >>> 13), 1274126177);
-    return ((value ^ (value >>> 16)) >>> 0) / 4294967295 * 2 - 1;
-  };
   const mix = (a: number, b: number, t: number) => a + (b - a) * t;
   return mix(
-    mix(mix(hash(ix,iy,iz),hash(ix+1,iy,iz),fx), mix(hash(ix,iy+1,iz),hash(ix+1,iy+1,iz),fx),fy),
-    mix(mix(hash(ix,iy,iz+1),hash(ix+1,iy,iz+1),fx), mix(hash(ix,iy+1,iz+1),hash(ix+1,iy+1,iz+1),fx),fy),fz);
+    mix(mix(cloudLatticeValue(ix,iy,iz),cloudLatticeValue(ix+1,iy,iz),fx), mix(cloudLatticeValue(ix,iy+1,iz),cloudLatticeValue(ix+1,iy+1,iz),fx),fy),
+    mix(mix(cloudLatticeValue(ix,iy,iz+1),cloudLatticeValue(ix+1,iy,iz+1),fx), mix(cloudLatticeValue(ix,iy+1,iz+1),cloudLatticeValue(ix+1,iy+1,iz+1),fx),fy),fz);
 }
 
 export function sampleGalacticStellarAndDustField(
@@ -339,6 +340,14 @@ function displayResponse(
       0,
       1,
     );
+    // Split toning is a display transform only. Keep it in sync with cachedGalaxy.
+    if (colourGrade === "immersive") {
+      const x = clamp((luminance - .14) / .32, 0, 1);
+      const highlight = x*x*(3-2*x);
+      red = clamp(red*(.42+.88*highlight), 0, 1);
+      green = clamp(green*(.73+.37*highlight), 0, 1);
+      blue = clamp(blue + luminance*(.66-.55*highlight), 0, 1);
+    }
   }
   if (observationMode === "near-infrared") {
     const infraredLuminance = 0.5 * red + 0.34 * green + 0.16 * blue;

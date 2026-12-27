@@ -36,6 +36,7 @@ export interface SkyPointResult {
 export type SkyWorkerMessage = ({kind:"points"} & SkyPointResult) | ({kind:"radiance"|"preview"} & SkyComputeResult) | {kind:"ack";id:number;width:number} | {kind:"failed";id:number};
 
 let emitters: PointSourceSample[] = [];
+let useModel = false;
 let radianceKey = "";
 let radiancePixels:Uint8ClampedArray = new Uint8ClampedArray(0);
 let preparationKey = "";
@@ -53,18 +54,20 @@ function deliver(result:SkyComputeResult,id:number){
   const transfer=[pixels.buffer,...(coarse?[coarse.buffer]:[])];
   self.postMessage({...result,id,kind:"radiance",pixels,coarsePixels:coarse} satisfies SkyWorkerMessage,{transfer});
 }
-let sources: PreparedGalaxyPointSource[] = [];
-let galaxies: PreparedExtragalacticSource[] = [];
+let modelSources: PreparedGalaxyPointSource[] = [];
+let modelLimit = 0;
 const separation = (a:Vector3|null,b:Vector3) => a ? Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z) : Infinity;
 
 let radianceGeneration = 0;
-self.onmessage = (event: MessageEvent<{ catalogue: PointSourceSample[] } | {fieldData:Uint8Array} | {cancel:true} | SkyComputeRequest>) => {
+self.onmessage = (event: MessageEvent<{ catalogue: PointSourceSample[]; includeModel?: boolean } | {fieldData:Uint8Array} | {cancel:true} | SkyComputeRequest>) => {
   if("fieldData" in event.data){
     fieldCache=createGalacticFieldCache(event.data.fieldData);
     radianceGeneration++;radianceKey="";recentFrames.clear();return;
   }
   if ("catalogue" in event.data) {
     emitters = event.data.catalogue;
+    useModel = !!event.data.includeModel;
+    if (!useModel) { modelSources = []; modelLimit = 0; }
     preparationKey = "";
     return;
   }
@@ -81,8 +84,17 @@ async function compute(request: SkyComputeRequest) {
   const timeChange=Math.abs(timeYears-preparedTimeYears);
   const exactWhenSettled=width>=384 && (positionChange>1e-9 || timeChange>1e-9);
   if(request.layer !== "radiance" && (nextPreparationKey!==preparationKey || positionChange>=1 || timeChange>=1000 || exactWhenSettled)) {
-    sources=prepareGalaxyPointSources(emitters,position,mode==="camera" || mode==="near-infrared" ? 16.5:11,timeYears);
-    galaxies=prepareExtragalacticSources(allExtragalacticSources,position);
+    // New catalogue rows and selections change only the observed anchors.
+    // Keep model photometry while position, epoch and limiting magnitude agree.
+    const anchors = emitters;
+    const limit = mode === "camera" || mode === "near-infrared" ? 16.5 : 11;
+    if (useModel && (modelLimit !== limit || positionChange > 0 || timeChange > 0)) {
+      const { modelPopulationEmitters } = await import('./model-star-catalog.ts');
+      modelSources = prepareGalaxyPointSources(modelPopulationEmitters, position, limit, timeYears);
+      modelLimit = limit;
+    }
+    const sources = prepareGalaxyPointSources(anchors, position, limit, timeYears).concat(modelSources);
+    const galaxies = prepareExtragalacticSources(allExtragalacticSources,position);
     preparedPosition=position; preparedTimeYears=timeYears; preparationKey=nextPreparationKey;
     // Deliver points before the more expensive continuous-sky integral.
     self.postMessage({kind:"points",id:request.id,position,sources,galaxies} satisfies SkyWorkerMessage);

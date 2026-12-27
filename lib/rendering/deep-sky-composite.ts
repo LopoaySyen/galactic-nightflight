@@ -1,3 +1,6 @@
+const srgbToLinear = Float64Array.from({length: 256}, (_, i) => (i/255)**2.2);
+const linearToSrgb = Uint8ClampedArray.from({length: 65536}, (_, i) => 255*(i/65535)**(1/2.2));
+
 /** Remove the photographic sky pedestal and blend the full rectangular footprint
  * gradually. This is display processing, not a new astronomical radiance model. */
 export function blendDeepSkyPhoto(pixels:Uint8ClampedArray,width:number,height:number,grade:"observational"|"immersive"="observational"):Uint8ClampedArray {
@@ -22,10 +25,13 @@ export function blendDeepSkyPhoto(pixels:Uint8ClampedArray,width:number,height:n
     }
     // Fixed display response, cached once per asset. Do not recolour by location.
     // Preserve linear luminance while reducing the saturation of processed photos.
-    const linear=[result[offset],result[offset+1],result[offset+2]].map(value=>(value/255)**2.2);
-    const luminance=.2126*linear[0]+.7152*linear[1]+.0722*linear[2];
-    const saturation=grade==="observational"?.55:1;
-    for(let channel=0;channel<3;channel++)result[offset+channel]=255*(luminance+(linear[channel]-luminance)*saturation)**(1/2.2);
+    if(grade==="observational"){
+      const red=srgbToLinear[result[offset]],green=srgbToLinear[result[offset+1]],blue=srgbToLinear[result[offset+2]];
+      const grey=.45*(.2126*red+.7152*green+.0722*blue);
+      result[offset]=linearToSrgb[Math.round((grey+.55*red)*65535)];
+      result[offset+1]=linearToSrgb[Math.round((grey+.55*green)*65535)];
+      result[offset+2]=linearToSrgb[Math.round((grey+.55*blue)*65535)];
+    }
     result[offset+3]=pixels[offset+3]*horizontal*vertical*smooth(peak/22);
   }
   return result;

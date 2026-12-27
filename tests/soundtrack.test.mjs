@@ -7,12 +7,13 @@ import { SoundtrackPlayer } from '../lib/audio/soundtrack-player.ts';
 const solar = { x: -8277, y: 0, z: 0 };
 const core = { x: -1000, y: 0, z: 300 };
 
-test('13 complete local recordings cover each region with at least three alternatives', () => {
-  assert.equal(soundtracks.length, 13);
-  assert.equal(new Set(soundtracks.map(track => track.id)).size, 13);
+test('the complete piano collection, opening theme and interlude are local and distinct', () => {
+  assert.equal(soundtracks.length, 15);
+  assert.equal(new Set(soundtracks.map(track => track.id)).size, soundtracks.length);
   for (const zone of ['core', 'disc', 'solar', 'outer']) assert.ok(soundtracks.filter(t => t.zone === zone).length >= 3);
   for (const track of soundtracks) {
-    assert.ok(track.durationSeconds > 120);
+    if(track.id === '15-drift') assert.equal(track.durationSeconds, 72);
+    else assert.ok(track.durationSeconds > 120);
     const file = new URL('../public' + track.src, import.meta.url);
     assert.ok(statSync(file).size > 2_000_000);
     assert.equal(readFileSync(file).subarray(0, 3).toString(), 'ID3');
@@ -196,5 +197,103 @@ test('a failed next piece keeps the current piece, and a failed start is retryab
   assert.equal(h.player.state.track.id, first);
   assert.equal(h.player.state.error, true);
   await h.player.next(); assert.notEqual(h.player.state.track.id, first);
+  h.player.dispose();
+});
+
+test('seeking and pause preserve a handpicked piece from a different part of the galaxy', async () => {
+  const h = harness();
+  await h.player.play();
+  assert.equal(h.player.state.track.id, '14-first-light');
+  const interlude = soundtracks.find(track => track.id === '15-drift');
+  await h.player.play(interlude);
+  const audio = h.audios.at(-1);
+  h.player.seek(57);
+  assert.equal(audio.currentTime, 57);
+  h.player.pause();
+  h.player.seek(-1);
+  assert.equal(audio.currentTime, 0);
+  h.player.seek(24);
+  await h.player.play();
+  assert.equal(h.audios.length, 2);
+  assert.equal(h.player.state.elapsed, 24);
+  assert.equal(h.player.state.track, interlude);
+  audio.currentTime = 26.9;
+  audio.ontimeupdate();
+  assert.equal(h.player.state.elapsed, 26);
+  h.player.dispose();
+});
+
+test('repeat suppresses automatic region switching, continuous advances without a gap', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const h = harness();
+  await h.player.play();
+  h.player.setMode('repeat');
+  h.player.updatePosition(core);
+  t.mock.timers.tick(3600); await settle();
+  assert.equal(h.player.state.zone,'core');
+  assert.equal(h.audios.length,1);
+  assert.equal(h.audios[0].loop,true);
+  h.player.setMode('continuous');
+  assert.equal(h.audios[0].loop,false);
+  h.audios[0].onended(); await settle();
+  assert.equal(h.player.state.track.zone,'core');
+  assert.equal(h.player.state.elapsed,0);
+  h.player.setMode('spaced');
+  h.audios[1].onended();
+  h.player.setMode('continuous'); await settle();
+  assert.equal(h.player.state.status,'playing');
+  t.mock.timers.tick(100000); await settle();
+  assert.equal(h.audios.length,3);
+  h.player.dispose();
+});
+
+test('browsers without cancelAndHoldAtTime still crossfade and release the previous voice',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const h=harness();
+  await h.player.play();
+  const gain=h.gains[1].gain;
+  gain.cancelAndHoldAtTime=undefined;
+  gain.cancelScheduledValues=()=>{};
+  gain.setValueAtTime=v=>{gain.value=v;};
+  await h.player.next();
+  assert.equal(h.player.state.error,false);
+  assert.deepEqual(gain.ramps.at(-1),[0,8]);
+  t.mock.timers.tick(8100);
+  assert.equal(h.audios[0].paused,true);
+  h.player.dispose();
+});
+
+test('restored repeat choices stay silent while paused and resume the selected piece', async () => {
+  const h = harness();
+  const piece = soundtracks.at(-1);
+  h.player.pause();
+  h.player.setMode('repeat');
+  h.player.cue(piece);
+  h.player.startAutomatically();
+  h.player.resumeAfterGesture();
+  assert.equal(h.audios.length, 0);
+  h.player.seek(11);
+  await h.player.play();
+  assert.equal(h.player.state.track, piece);
+  assert.equal(h.audios[0].currentTime, 11);
+  assert.equal(h.audios[0].loop, true);
+  h.player.dispose();
+});
+
+test('the theme continues at the homepage position even if autoplay first needs a gesture', async () => {
+  const h = harness();
+  const theme = soundtracks.at(-2);
+  h.player.cue(theme, 48.3);
+  const error = new Error('blocked');
+  error.name = 'NotAllowedError';
+  h.delayNext(Promise.reject(error));
+  await h.player.play();
+  h.player.resumeAfterGesture();
+  await settle();
+  assert.equal(h.player.state.status, 'playing');
+  assert.equal(h.audios.at(-1).currentTime, 48.3);
+  assert.equal(h.player.state.elapsed, 48);
+  await h.player.next();
+  assert.equal(h.player.state.elapsed, 0);
   h.player.dispose();
 });

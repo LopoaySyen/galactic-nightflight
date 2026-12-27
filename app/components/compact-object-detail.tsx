@@ -1,3 +1,4 @@
+import { ObjectHeading } from './sky-collection';
 import type { CompactObject } from '@/lib/rendering/compact-object-catalog';
 import type { Vector3 } from '@/lib/physics/vector';
 import {useMemo} from 'react';
@@ -16,7 +17,9 @@ export function CompactObjectDetail({object,observer,onClose,onCentre,onVisit,on
   const period=2*Math.PI*(10**1.5+object.spin)*gravitationalSeconds(object.massSolar);
   const periodLabel=period<60?`${period.toPrecision(3)} ${en?'s':'秒'}`:period<86400?`${(period/3600).toPrecision(3)} ${en?'h':'小时'}`:`${(period/86400).toPrecision(3)} ${en?'days':'天'}`;
   return <aside className="star-detail compact-object-detail" aria-label={en?'Black hole details':'黑洞资料'}>
-    <div className="star-detail-heading"><div><span>{en?'BLACK HOLE':'黑洞 · 目录天体'}</span><h2>{en?object.nameEn:object.name}</h2></div><button onClick={onClose} aria-label={en?'Close black hole details':'关闭黑洞资料'}>×</button></div>
+    <ObjectHeading key={object.id} id={object.id} onClose={onClose} closeLabel={en?'Close black hole details':'关闭黑洞资料'}>
+      <span>{en?'BLACK HOLE':'黑洞 · 目录天体'}</span><h2>{en?object.nameEn:object.name}</h2>
+    </ObjectHeading>
     <p>{en?object.descriptionEn:object.description}</p>
     <dl><div><dt>{en?'Adopted mass':'采用的质量'}</dt><dd>{object.massSolar.toLocaleString(en?'en-US':'zh-CN')}{en?' Suns':' 个太阳质量'}</dd></div>
       <div><dt>{en?'Current distance':'距当前观察者'}</dt><dd>{distance<.01?distance.toExponential(3):distance.toLocaleString(en?'en-US':'zh-CN',{maximumFractionDigits:2})} pc</dd></div></dl>

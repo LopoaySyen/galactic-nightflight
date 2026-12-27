@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {buildSkySearchIndex,searchSkyObjects} from '../lib/rendering/sky-search.ts';
+import {buildSkySearchIndex,savedSkyObjects,searchSkyObjects} from '../lib/rendering/sky-search.ts';
 import {deepSkyTargets,deepSkyTargetsById,pickDeepSkyTarget,isSkyPointObscured} from '../lib/rendering/sky-object-catalog.ts';
 import {parseObservedBrightStarCatalog} from '../lib/rendering/observed-star-catalog.ts';
 import {projectDeepSkyImageSources} from '../lib/rendering/deep-sky-image-catalog.ts';
@@ -54,6 +54,26 @@ test('search includes actual deep-sky objects and excludes virtual stars and inv
   assert.equal(searchSkyObjects(localIndex,'Gaia DR3 17').length,0);
   assert.equal(searchSkyObjects(localIndex,'HIP 17').length,0);
   assert.equal(deepSkyTargets.length,new Set(deepSkyTargets.map(target=>target.id)).size);
+});
+
+test('favourites follow the latest catalogue, including entries that finish loading later',()=>{
+  const favourites = new Set(['m42','hip-32349','m31']);
+  const partial = savedSkyObjects(buildSkySearchIndex([]), favourites);
+  assert.deepEqual(partial.map(entry => entry.id), ['m31','m42']);
+  const resolved = savedSkyObjects(index, favourites);
+  assert.deepEqual(resolved.map(entry => entry.id), ['m31','hip-32349','m42']);
+  assert.equal(searchSkyObjects(resolved,'Sirius')[0].id,'hip-32349');
+  assert.equal(searchSkyObjects(resolved,'太阳').length,0);
+  assert.equal(searchSkyObjects(resolved,'天狼星')[0].id,'hip-32349');
+});
+
+test('bounded search still ranks exact matches over prefixes, then brightness and name',()=>{
+  const entries = ['ab1','zab','ab2','ab','ab3','ab4'].map((title,i)=>({
+    id:title,title,terms:[title],priority:[6,-1,4,5,4,2][i],
+  }));
+  assert.deepEqual(searchSkyObjects(entries, 'AB', 3).map(e=>e.id), ['ab','ab4','ab2']);
+  assert.deepEqual(searchSkyObjects(entries, '', 2).map(e=>e.id), ['zab','ab4']);
+  assert.deepEqual(searchSkyObjects(entries, 'AB', 0), []);
 });
 
 test('a searched star is centred using its current motion and the current observer, not reference sky coordinates',()=>{

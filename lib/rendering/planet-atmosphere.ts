@@ -72,6 +72,7 @@ export function applyAtmosphereToViewPixels(
   observationMode: ObservationMode,
   width: number,
   height: number,
+  immersive = false,
 ): Uint8ClampedArray {
   if (atmospherePreset === "space") return pixels;
   const basis = createCameraBasis(camera);
@@ -133,11 +134,14 @@ export function applyAtmosphereToViewPixels(
       const redTransmission = 10 ** (-0.4 * opticalMagnitude * redFactor);
       const greenTransmission = 10 ** (-0.4 * opticalMagnitude * greenFactor);
       const blueTransmission = 10 ** (-0.4 * opticalMagnitude * blueFactor);
+      const nightTint = immersive && observationMode === 'camera' ? 1 - twilightStrength : 0;
       const horizonGlow =
         hazeStrength *
         Math.exp(-altitudeDegrees / 7.5) *
-        (0.035 + twilightStrength * (0.18 + 0.82 * sunwardScattering));
-      const airglow = 0.008 * hazeStrength * Math.exp(-altitudeDegrees / 28);
+        (0.035 + twilightStrength * (0.18 + 0.82 * sunwardScattering)) +
+        nightTint * .62 * Math.exp(-altitudeDegrees / 3.8);
+      const airglow = 0.008 * hazeStrength * Math.exp(-altitudeDegrees / 28) +
+        nightTint * 1.08 * Math.exp(-altitudeDegrees / 12);
       const daylightSky =
         daylightStrength *
         (0.34 + 0.66 * Math.sqrt(clamp(Math.sin((altitudeDegrees * Math.PI) / 180), 0, 1)));

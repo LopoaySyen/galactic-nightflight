@@ -293,7 +293,7 @@ if __name__=='__main__':
     args = parser.parse_args()
     OUT.mkdir(parents=True,exist_ok=True)
     catalog_path = OUT/'catalog.json'
-    previous = {entry['id']:entry for entry in json.loads(catalog_path.read_text(encoding='utf-8'))} if args.track else {}
+    previous = {entry['id']:entry for entry in json.loads(catalog_path.read_text(encoding='utf-8'))} if catalog_path.exists() else {}
     BANK.update(load_samples())
     manifest=[]
     for i,score in enumerate(SCORES):
@@ -303,4 +303,7 @@ if __name__=='__main__':
         entry=render(i,score,args.stems)
         manifest.append(entry)
         print(f'{i+1:02}/13 {entry["id"]} {entry["durationSeconds"]}s',flush=True)
-    (OUT/'catalog.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+    # Preserve additional tracks that have no piano score in this script.
+    score_ids = {score[0] for score in SCORES}
+    manifest.extend(entry for key,entry in previous.items() if key not in score_ids)
+    catalog_path.write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')

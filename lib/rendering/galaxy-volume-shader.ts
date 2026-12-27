@@ -98,6 +98,12 @@ vec3 cachedGalaxy(vec3 direction) {
     float saturation = mix(0.58,1.12,immersive);
     colour = clamp(luminance + vec3(saturation,saturation-0.08,saturation+0.12)*(colour-luminance)
       + vec3(0.0,0.0,immersive*0.002*(1.0-luminance)),0.0,1.0);
+    if (immersive > 0.5) {
+      float highlight = smoothstep(0.14,0.46,luminance);
+      colour.rg *= vec2(0.42,0.73)+vec2(0.88,0.37)*highlight;
+      colour.b += luminance*(0.66-0.55*highlight);
+      colour = clamp(colour,0.0,1.0);
+    }
   }
   if (observation > 2.5) {
     float luminance = dot(colour,vec3(0.5,0.34,0.16));

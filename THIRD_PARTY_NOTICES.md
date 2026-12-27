@@ -8,6 +8,7 @@
 - 照片：[The Milky Way panorama](https://www.eso.org/public/images/eso0932a/)。署名：**ESO/S. Brunier**。
 - 许可：[知识共享署名 4.0](https://creativecommons.org/licenses/by/4.0/)，允许在遵守署名等条件下使用；[欧洲南方天文台使用说明](https://www.eso.org/public/outreach/copyright/)。
 - 使用公开的 6000 × 3000 像素版本，没有使用另行保留权利的超大原图。网页使用格式转换及缩小版本；显示时进行裁切、压暗和轻微位移。穿行粒子是额外的艺术动画。
+- 首页的 `public/brand/first-light-landscape.jpg` 与 `first-light-portrait.jpg` 是开场静帧。背景使用上述 ESO/S. Brunier 银河全景，经投影、调色后叠加模拟星光、虚构行星和日出光晕。
 - 下载地址与尺寸记录：`public/brand/milky-way-source.json`。
 
 ## 深空照片

@@ -19,6 +19,14 @@ export function buildSkySearchIndex(stars:readonly PointSourceSample[]):SkySearc
     }
     const hip=data.catalogueIdentifier,hd=data.henryDraperIdentifier;
     const localSample=data.catalog==='gaia-dr3'?source.id.replace('gaia-dr3-bright-',''):undefined;
+    // The anonymous Gaia rows already have canonical, numeric labels. Avoid
+    // normalising hundreds of thousands of identical prefixes at startup.
+    if(localSample && !source.displayName && !hip && !hd) {
+      entries.push({id:source.id,kind:'star',title:`盖亚样本 ${localSample}`,titleEn:`Gaia sample ${localSample}`,
+        subtitle:'实测恒星 · 本地样本序号',subtitleEn:'Local sample identifier',
+        terms:[`盖亚样本${localSample}`,`gaiasample${localSample}`],priority:100+data.referenceApparentMagnitude});
+      continue;
+    }
     const title=source.displayName?starName(source.displayName,'zh',source.id):hip?`依巴谷 ${hip}`:hd?`亨利·德雷珀 ${hd}`:`盖亚样本 ${localSample}`;
     const terms=[title,...starAliases(source.id,source.displayName)];
     if(hip)terms.push(`HIP ${hip}`,`依巴谷 ${hip}`,hip);
@@ -36,13 +44,34 @@ export function buildSkySearchIndex(stars:readonly PointSourceSample[]):SkySearc
     terms:[object.name,object.nameEn,'黑洞','black hole',...object.aliases].map(normalize),priority:18});
   return entries;
 }
+/** Resolve favourites from the live catalogue, newest first, even during a partial load. */
+export function savedSkyObjects(index: readonly SkySearchEntry[], ids: ReadonlySet<string>) {
+  if (!ids.size) return [];
+  const found = new Map<string, SkySearchEntry>();
+  for (const entry of index) {
+    if (ids.has(entry.id)) found.set(entry.id, entry);
+    if (found.size === ids.size) break;
+  }
+  return [...ids].reverse().flatMap(id => found.get(id) ?? []);
+}
+
 export function searchSkyObjects(index:readonly SkySearchEntry[],query:string,limit=12):SkySearchEntry[]{
+  if (limit <= 0) return [];
   const needle=normalize(query);
-  const matches:Array<{entry:SkySearchEntry;rank:number}>=[];
+  type Match = {entry:SkySearchEntry;rank:number};
+  const matches: Match[]=[];
+  const compare = (a: Match,b: Match) => a.rank-b.rank || a.entry.priority-b.entry.priority || a.entry.title.localeCompare(b.entry.title,'zh-CN');
   for(const entry of index){
     const rank=!needle?0:entry.terms.some(term=>term===needle)?0:entry.terms.some(term=>term.startsWith(needle))?1:entry.terms.some(term=>term.includes(needle))?2:Infinity;
     if(!Number.isFinite(rank))continue;
-    matches.push({entry,rank});
+    // An empty or very broad query can match the entire catalogue. Keep
+    // only the displayed rows in order instead of sorting all 76k entries.
+    const candidate = {entry,rank};
+    if (matches.length === limit && compare(matches[limit-1], candidate) <= 0) continue;
+    const at = matches.findIndex(match => compare(candidate, match) < 0);
+    if (at === -1) matches.push(candidate);
+    else matches.splice(at, 0, candidate);
+    if (matches.length > limit) matches.pop();
   }
-  return matches.sort((a,b)=>a.rank-b.rank||a.entry.priority-b.entry.priority||a.entry.title.localeCompare(b.entry.title,'zh-CN')).slice(0,limit).map(item=>item.entry);
+  return matches.map(item=>item.entry);
 }

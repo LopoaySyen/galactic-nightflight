@@ -37,6 +37,10 @@ test("renders content navigation and named feature controls without slideshow ch
   assert.match(html, /<title>银河夜航<\/title>/);
   assert.match(html, /class="night-home /);
   assert.match(html, /class="nf-star-flight"/);
+  assert.match(html, /first-light-portrait\.jpg/);
+  assert.match(html, /first-light-landscape\.jpg/);
+  assert.match(html, /class="nf-score"/);
+  assert.match(html, /href="\/observe\?tour=m42" class="nf-tour"/);
   assert.match(html, /milky-way-6000\.webp 6000w/);
   assert.match(html, /logo-starboat\.webp/);
   for (const text of ["银河夜航", "空间漫游", "时间推进", "感光与大气", "天体查询", "同一片银河，", "不同的星空。", "星球上", "Anthropic 等主体不获授权", "暂停动态效果"]) assert.ok(html.includes(text), text);
@@ -71,6 +75,7 @@ test("serves a complete English introduction with language navigation", async ()
   assert.doesNotMatch(plainText, /The code uses the MIT License/);
   assert.match(html, /href="\/" hrefLang="zh-CN"/i);
   assert.match(html, /aria-label="Explore features"/);
+  assert.match(html, /href="\/observe\?lang=en&amp;tour=m42" class="nf-tour"/);
   assert.match(html, /href="\/observe\?lang=en"/);
   for (const image of ['observatory', 'position-jump', 'star-details']) assert.ok(html.includes(`/guide/en/${image}.jpg`));
 });
@@ -84,6 +89,8 @@ test("renders the full-screen observing platform with navigation and repeatable 
   assert.match(html, /class="planetarium-shell"/);
   assert.match(html, /class="planetarium-sky"/);
   assert.match(html, /class="planetarium-topbar"/);
+  assert.match(html, /class="tour-trigger"/);
+  assert.match(html, /class="snapshot-button"/);
   assert.match(html, /class="planetarium-rail"/);
   assert.match(html, /class="planetarium-statusbar"/);
   assert.match(html, /class="time-console"/);
