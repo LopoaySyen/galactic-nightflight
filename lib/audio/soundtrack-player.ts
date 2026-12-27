@@ -11,7 +11,16 @@ export type MusicState = {
 };
 export const initialMusic: MusicState = { status: 'waiting', enabled: true, track: null, zone: 'solar', volume: DEFAULT_MUSIC_VOLUME, muted: false, error: false, mode: 'spaced', elapsed: 0 };
 type Position = { x: number; y: number; z: number };
-type Voice = { audio: HTMLAudioElement; gain: GainNode; source: MediaElementAudioSourceNode; track: Soundtrack };
+type Voice = {
+  audio: HTMLAudioElement; gain: GainNode; source: MediaElementAudioSourceNode; track: Soundtrack;
+  localUrl?: string;
+  buffering?: { controller: AbortController; seconds: number };
+};
+
+function needsLocalFile(voice: Voice, seconds: number) {
+  const ranges = voice.audio.seekable;
+  return !voice.localUrl && seconds > 0 && (!ranges.length || ranges.end(ranges.length - 1) < seconds);
+}
 
 /** Stream compressed files; only the incoming and outgoing pieces play together. */
 export class SoundtrackPlayer {
@@ -85,18 +94,53 @@ export class SoundtrackPlayer {
     this.sequence.markPlayed(track);
     this.emit({ track, elapsed: Number.isFinite(seconds) && seconds > 0 && seconds < track.durationSeconds ? seconds : 0 });
   }
-  seek(seconds: number) {
+  async seek(seconds: number) {
     if (!this.state.track || !Number.isFinite(seconds)) return;
     const elapsed = Math.max(0, Math.min(this.state.track.durationSeconds, seconds));
-    if (this.active) this.active.audio.currentTime = elapsed;
     this.emit({ elapsed });
+    const voice = this.active;
+    if (!voice) return;
+    if (voice.buffering && !voice.localUrl) { voice.buffering.seconds = elapsed; return; }
+    const ticket = this.request;
+    if (!needsLocalFile(voice, elapsed)) { voice.audio.currentTime = elapsed; return; }
+    if (!voice.audio.paused) this.emit({ status: 'loading' });
+    try {
+      await this.loadForSeek(voice, elapsed);
+      if (voice === this.active && this.state.status === 'loading') this.emit({ status: 'playing', error: false });
+    } catch {
+      if (voice !== this.active || ticket !== this.request || this.disposed) return;
+      const paused = voice.audio.paused;
+      if (paused && this.wantsPlayback) this.pause();
+      this.emit({ status: paused ? 'paused' : 'playing', enabled: !paused, elapsed: Math.floor(voice.audio.currentTime), error: true });
+    }
+  }
+  // Some static hosts ignore Range. Chromium then exposes only [0,0] and
+  // silently rewinds on seek. Keep streaming until a seek actually needs a file.
+  private async loadForSeek(voice: Voice, seconds: number) {
+    const pending = { controller: new AbortController(), seconds };
+    voice.buffering = pending;
+    try {
+      const response = await fetch(voice.track.src, { signal: pending.controller.signal });
+      if (!response.ok) throw new Error('Cannot buffer music');
+      const file = await response.blob();
+      if (pending.controller.signal.aborted || (voice !== this.active && voice !== this.incoming)) return;
+      const playing = !voice.audio.paused;
+      voice.localUrl = URL.createObjectURL(file);
+      voice.audio.src = voice.localUrl;
+      voice.audio.currentTime = pending.seconds;
+      if (playing) await voice.audio.play();
+    } finally {
+      voice.buffering = undefined;
+    }
   }
   private applyVolume() {
     if (this.master && this.context) this.master.gain.setTargetAtTime(this.state.muted ? 0 : this.state.volume, this.context.currentTime, .12);
   }
   private release(voice: Voice) {
+    voice.buffering?.controller.abort();
     voice.audio.ontimeupdate = null; voice.audio.onended = null; voice.audio.onerror = null;
     voice.audio.pause(); voice.audio.removeAttribute('src'); voice.audio.load();
+    if (voice.localUrl) URL.revokeObjectURL(voice.localUrl);
     voice.source.disconnect(); voice.gain.disconnect(); this.voices.delete(voice);
   }
   private retire(voice: Voice, seconds: number) {
@@ -185,6 +229,7 @@ export class SoundtrackPlayer {
       this.voices.add(voice); this.incoming = voice;
       this.emit({ status: this.active && !this.active.audio.paused ? 'playing' : 'loading', error: false });
       await Promise.all([resumed, audio.play()]);
+      if (ticket === this.request && needsLocalFile(voice, startAt)) await this.loadForSeek(voice, startAt);
       if (ticket !== this.request || !this.wantsPlayback || this.disposed) {
         if (this.voices.has(voice)) this.release(voice); return;
       }
@@ -196,7 +241,7 @@ export class SoundtrackPlayer {
       this.sequence.markPlayed(selected);
       audio.ontimeupdate = () => {
         const elapsed = Math.floor(audio.currentTime);
-        if (voice === this.active && this.state.elapsed !== elapsed) this.emit({ elapsed });
+        if (voice === this.active && !voice.buffering && this.state.elapsed !== elapsed) this.emit({ elapsed });
       };
       audio.onended = () => this.beginSilence(voice);
       audio.onerror = () => {

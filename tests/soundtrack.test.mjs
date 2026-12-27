@@ -72,6 +72,7 @@ function harness(random = () => 0) {
   const makeAudio = () => {
     const delay = pending; pending = null;
     const audio = { paused: true, ended: false, duration: 140, currentTime: 0, src: '',
+      seekable: { length: 1, end() { return 144; } },
       ontimeupdate: null, onended: null, onerror: null,
       play() { this.paused = false; return delay ?? Promise.resolve(); },
       pause() { this.paused = true; }, removeAttribute() { this.src = ''; }, load() {} };
@@ -295,5 +296,73 @@ test('the theme continues at the homepage position even if autoplay first needs 
   assert.equal(h.player.state.elapsed, 48);
   await h.player.next();
   assert.equal(h.player.state.elapsed, 0);
+  h.player.dispose();
+});
+
+test('a non-seekable stream restores the theme in a local player and releases it after playback', async t => {
+  const h = harness();
+  const theme = soundtracks.at(-2);
+  const request = t.mock.method(globalThis, 'fetch', async () => new Response('mp3'));
+  const revoke = t.mock.method(URL, 'revokeObjectURL');
+  h.player.cue(theme, 55);
+  const playing = h.player.play();
+  const audio = h.audios[0];
+  audio.seekable.end = () => 0;
+  audio.currentTime = 0;
+  await playing;
+  assert.equal(request.mock.callCount(),1);
+  assert.equal(request.mock.calls[0].arguments[0],theme.src);
+  assert.match(audio.src,/^blob:/);
+  assert.equal(audio.currentTime,55);
+  await h.player.seek(82);
+  assert.equal(audio.currentTime,82);
+  assert.equal(request.mock.callCount(),1);
+  const source = audio.src;
+  h.player.dispose();
+  assert.equal(revoke.mock.calls[0].arguments[0],source);
+});
+
+test('scrubbing a stream without byte ranges buffers once, honours the last position and stays paused', async t => {
+  const h = harness();
+  let finish;
+  const request = t.mock.method(globalThis, 'fetch', () => new Promise(resolve => { finish=resolve; }));
+  await h.player.play();
+  const audio=h.audios[0];
+  audio.seekable.length = 0;
+  const loading=h.player.seek(33);
+  await h.player.seek(72);
+  h.player.pause();
+  finish(new Response('mp3'));
+  await loading;
+  assert.equal(request.mock.callCount(),1);
+  assert.equal(h.player.state.status,'paused');
+  assert.equal(h.player.state.elapsed,72);
+  assert.equal(audio.paused,true);
+  assert.equal(audio.currentTime,72);
+  h.player.dispose();
+});
+
+test('switching songs cancels a pending local buffer and a failed seek keeps the stream available', async t => {
+  const h = harness();
+  let signal;
+  const request = t.mock.method(globalThis, 'fetch', async () => new Response('', {status:503}));
+  await h.player.play();
+  const audio=h.audios[0];
+  audio.seekable.end=()=>0;
+  audio.currentTime=4.5;
+  await h.player.seek(28);
+  assert.equal(h.player.state.elapsed,4);
+  assert.equal(h.player.state.status,'playing');
+  assert.equal(h.player.state.error,true);
+  request.mock.mockImplementation((_,options) => new Promise((resolve,reject) => {
+    signal=options.signal; signal.onabort=()=>reject(signal.reason);
+  }));
+  const loading=h.player.seek(31);
+  await h.player.next();
+  h.player.pause();
+  await loading;
+  assert.equal(signal.aborted,true);
+  assert.equal(h.player.state.error,false);
+  assert.equal(h.player.state.status,'paused');
   h.player.dispose();
 });
