@@ -51,6 +51,8 @@ test('search includes actual deep-sky objects and excludes virtual stars and inv
   const localIndex=buildSkySearchIndex([virtual,gaia]);
   assert.equal(searchSkyObjects(localIndex,'VirtualTest').length,0);
   assert.equal(searchSkyObjects(localIndex,'盖亚样本 17')[0]?.id,gaia.id);
+  assert.equal(searchSkyObjects(localIndex,'Gaia 17')[0]?.titleEn,'Gaia sample 17');
+  assert.equal(searchSkyObjects(localIndex,'盖亚 17')[0]?.id,gaia.id);
   assert.equal(searchSkyObjects(localIndex,'Gaia DR3 17').length,0);
   assert.equal(searchSkyObjects(localIndex,'HIP 17').length,0);
   assert.equal(deepSkyTargets.length,new Set(deepSkyTargets.map(target=>target.id)).size);

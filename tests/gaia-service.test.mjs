@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {serveGaiaCatalogue} from '../worker/gaia-catalogue.ts';
+import {INFRARED_EXTINCTION_RATIO, integrateVisualExtinctionMagnitude} from '../lib/rendering/galaxy-radiance.ts';
 import {StellarEngine} from '../lib/rendering/stellar-engine.ts';
 import {STAR_STRIDE, SOLAR_ORIGIN, unpackStellarField} from '../lib/rendering/stellar-buffer.ts';
 import {pickObservedStar} from '../lib/rendering/observed-star-interaction.ts';
@@ -34,7 +35,7 @@ test('Gaia endpoint shares one catalogue read, projects compact magnitudes, and 
   assert.ok(magnitudes.byteLength<source.byteLength/8);
   for (const row of replacedGaiaRows) magnitudes[row-1]=NaN;
   const dense=buildSkySearchIndex(includeNearbyStars(rows)), small=buildSkySearchIndex(includeNearbyStars([]));
-  for (const term of ['','Gaia sample 1','盖亚样本 12','GAIA','sample1234','123','1234','Sirius','M42','盖亚样本 '+replacedGaiaRows[0]]) {
+  for (const term of ['','Gaia sample 1','盖亚样本 12','盖亚 157','Gaia 11621','Gaia DR3 11621','GAIA','sample1234','123','1234','Sirius','M42','盖亚样本 '+replacedGaiaRows[0]]) {
     const ids=results=>results.map(entry=>entry.id);
     assert.deepEqual(ids(searchSkyObjects(small,term,12,magnitudes)),ids(searchSkyObjects(dense,term)),term);
   }
@@ -75,4 +76,42 @@ test('switching from anchors to Gaia retains sample identity, photometry and mot
   assert.equal(hit('camera')?.id,star.id);
   assert.equal(hit('naked-eye'),null,'below the naked-eye limit');
   assert.equal(hit('camera','clear',{x:-d.x,y:-d.y,z:-d.z}),null,'below the horizon');
+
+  engine.setCatalogue([],true);
+  const mixed=await engine.prepare({...query,id:3,catalogueVersion:3});
+  assert.ok(mixed.vertices.length>vertices.length);
+  assert.deepEqual(mixed.gaiaRows,gaiaRows);
+  assert.ok(vertices.every((value,i)=>value===mixed.vertices[i]), 'Gaia rows occupy the same prefix, exactly once');
+  const [lastReal,firstModel]=unpackStellarField(mixed.vertices,SOLAR_ORIGIN,0,mixed.gaiaRows,
+    j=>j===vertices.length-STAR_STRIDE || j===vertices.length);
+  assert.equal(lastReal.id,'gaia-dr3-bright-'+gaiaRows.at(-1));
+  assert.equal(firstModel.role,'model-population-tracer');
+  assert.equal(pickObservedStar([],camera,observer,time,1000,700,live.canvasX,live.canvasY,
+    .5,camera.upDirection,'space','camera',-25,null,mixed,.25)?.id,star.id);
+});
+
+test('switching bands in place reprojects the same Gaia sample with the selected extinction', async () => {
+  const data=await readFile(new URL('../public/data/gaia-dr3-bright-6d.bin',import.meta.url));
+  const table=openGaiaBrightStarCatalog(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength));
+  const engine=new StellarEngine();
+  engine.setCatalogue([],false);
+  engine.setGaia(table.buffer,replacedGaiaRows);
+  const query={position:SOLAR_ORIGIN,timeYears:0,grade:'observational',width:384,catalogueVersion:1};
+  const row=11621;
+  const source=table.row(row);
+  const column=integrateVisualExtinctionMagnitude(SOLAR_ORIGIN,source.positionParsec);
+  assert.ok(column > 2, 'use a sightline with significant reddening');
+  const optical=source.observedData.referenceApparentMagnitude;
+  for (const [i,mode] of ['camera','near-infrared','camera'].entries()) {
+    const field=await engine.prepare({...query,id:i+1,mode});
+    const ir=mode==='near-infrared';
+    assert.equal(field.infrared,ir);
+    const record=field.gaiaRows.indexOf(row);
+    assert.ok(record>=0);
+    const [packed]=unpackStellarField(field.vertices,SOLAR_ORIGIN,0,field.gaiaRows,j=>j===record*STAR_STRIDE);
+    const [detail]=prepareGalaxyPointSources([source],SOLAR_ORIGIN,Infinity,0,mode);
+    const expected=optical-(ir ? (1-INFRARED_EXTINCTION_RATIO)*column : 0);
+    assert.ok(Math.abs(packed.apparentVisualMagnitude-expected)<1e-4);
+    assert.ok(Math.abs(packed.apparentVisualMagnitude-detail.apparentVisualMagnitude)<1e-4);
+  }
 });

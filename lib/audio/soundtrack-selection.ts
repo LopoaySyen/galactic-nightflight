@@ -8,7 +8,16 @@ export type Soundtrack = {
 export const soundtracks = catalog as Soundtrack[];
 export const streamUrl = (track: Soundtrack) => '/api' + track.src;
 export const themePositionKey = 'nightflight-theme-position';
-export const openingTheme = soundtracks.find(track => track.id === '14-first-light')!;
+export const regionalThemes: Record<SoundtrackZone, Soundtrack> = {
+  solar: soundtracks.find(track => track.id === '14-first-light')!,
+  outer: soundtracks.find(track => track.id === '15-drift')!,
+  core: soundtracks.find(track => track.id === '16-inner-adagio')!,
+  disc: soundtracks.find(track => track.id === '17-across-the-arms')!,
+};
+export const openingTheme = regionalThemes.solar;
+export function featuredScores(zone: SoundtrackZone) {
+  return [openingTheme, zone === 'solar' ? regionalThemes.outer : regionalThemes[zone]];
+}
 export const DEFAULT_MUSIC_VOLUME = .12;
 export const CROSSFADE_SECONDS = 8;
 export const MIN_SILENCE_SECONDS = 25;

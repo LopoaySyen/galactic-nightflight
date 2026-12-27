@@ -45,10 +45,12 @@ test('catalogue selection cannot create the screenshot’s dense solar island at
   assert.equal(searchSkyObjects(buildSkySearchIndex(catalogue),'Gaia sample 1')[0]?.id,gaia[0].id);
   const observer={x:-7089,y:0,z:2569},camera={azimuthDegrees:60.2,elevationDegrees:-61.1,horizontalFieldOfViewDegrees:140};
   const project=stars=>projectPreparedGalaxyPointSources(prepareGalaxyPointSources(stars,observer,12.4),camera,2000,1000,observer,0);
-  const island=points=>points.filter(p=>p.canvasX>1100&&p.canvasX<1300&&p.canvasY>700&&p.canvasY<900).length;
+  const solar=projectDirectionPerspective({x:sun.x-observer.x,y:sun.y-observer.y,z:sun.z-observer.z},camera,2000,1000);
+  assert.ok(solar.visible);
+  const island=points=>points.filter(p=>Math.abs(p.canvasX-solar.canvasX)<100&&Math.abs(p.canvasY-solar.canvasY)<100).length;
   assert.ok(island(project(anchors))<island(project(catalogue))*.03);
   const model=project(modelPopulationEmitters);
-  assert.ok(model.filter(p=>p.canvasX<800).length>model.filter(p=>p.canvasX>1000).length);
+  assert.ok(model.filter(p=>p.canvasX>1200).length>model.filter(p=>p.canvasX<1000).length);
 });
 
 test('dark halo provides inward gravity and a plausible solar circular speed',()=>{

@@ -1,15 +1,16 @@
 import {useMemo} from 'react';
 import { ObjectHeading } from './sky-collection';
 import { useObservationLanguage } from './observation-language';
-import type {PointSourceSample} from '@/lib/rendering/contracts';
+import type {ObservationMode, PointSourceSample} from '@/lib/rendering/contracts';
 import type {Vector3} from '@/lib/physics/vector';
 import {prepareGalaxyPointSources} from '@/lib/rendering/galaxy-star-renderer';
 import {starName,starAliases,polarisDescription} from '@/lib/rendering/star-identities';
 
 const number=(value:number,digits=2)=>Number.isFinite(value)?value.toLocaleString('zh-CN',{maximumFractionDigits:digits}):'暂无数据';
-export function StarDetail({source,observer,timeYears,onClose,onCentre}:{source:PointSourceSample;observer:Vector3;timeYears:number;onClose:()=>void;onCentre:()=>void}){
+export function StarDetail({source,observer,timeYears,mode,onClose,onCentre}:{source:PointSourceSample;observer:Vector3;timeYears:number;mode:ObservationMode;onClose:()=>void;onCentre:()=>void}){
   const { t, language } = useObservationLanguage();
-  const current = useMemo(() => prepareGalaxyPointSources([source], observer, Infinity, timeYears)[0], [source, observer, timeYears]);
+  const current = useMemo(() => prepareGalaxyPointSources([source], observer, Infinity, timeYears, mode)[0], [source, observer, timeYears, mode]);
+  const infrared=mode==='near-infrared';
   const data = source.observedData;
   if (!data) return null;
   const distance = current?.distanceParsec ?? 0;
@@ -32,9 +33,9 @@ export function StarDetail({source,observer,timeYears,onClose,onCentre}:{source:
         <dd>{number(distance)} pc<small>{en ? '≈ ' : '约 '}{number(distance * 3.26156)}{en ? ' ly' : ' 光年'}</small></dd>
       </div>
       <div>
-        <dt>{en ? 'Apparent magnitude' : '模拟视星等'}</dt>
+        <dt>{infrared ? (en ? 'IR equivalent' : '近红外等效星等') : (en ? 'Apparent magnitude' : '模拟视星等')}</dt>
         <dd>{current ? number(current.apparentVisualMagnitude).replace('-', '−') + ' mag' : '—'}
-          <small>{en ? 'Outside atmosphere' : '未计入当地大气'}</small>
+          <small>{infrared ? (en ? 'Optical proxy' : '按光学亮度估算') : (en ? 'Outside atmosphere' : '未计入当地大气')}</small>
         </dd>
       </div>
     </dl>
@@ -60,6 +61,9 @@ export function StarDetail({source,observer,timeYears,onClose,onCentre}:{source:
       <p>{en
         ? 'Lower magnitudes mean brighter stars. The estimate includes distance and interstellar dust. Local air, lensing and camera settings affect the view separately.'
         : '星等越小，恒星越亮。模拟视星等计入了距离和星际尘埃的影响。当地大气、引力透镜和相机设置会另外影响画面。'}</p>
+      {infrared && <p>{en
+        ? 'The estimate keeps the optical luminosity and applies the lower dust extinction of the simulated infrared channel. It is not a measured infrared magnitude.'
+        : '这里沿用光学波段的光度，只降低尘埃消光。数值用于比较遮挡差异，不能当作近红外实测星等。'}</p>}
       <p>{en ? 'Catalogue band · ' : '目录波段 · '}{yale||nearby?t('可见光'):t('盖亚宽光学波段')}</p>
       {data.spectralType&&<p>{t("光谱类型按恒星光谱特征分类；上方保留源表的字母和数字写法，是类别，不是优劣评分。")}</p>}
       <p>{t("温度单位为开尔文，越大表示越热；")}{data.temperatureMethod==='colour-estimate'?t('此值由恒星颜色估算，不是直接温度测量。'):t('源于目录温度或颜色估计，当前精简文件未保留二者的逐星区分。')}</p>

@@ -1,8 +1,8 @@
 import { apparentMagnitude } from "../physics/photometry.ts";
 import { projectRelativePositionToSky, relativePositionParsec } from "../physics/coordinates.ts";
 import type { Vector3 } from "../physics/vector.ts";
-import type { ViewCamera } from "./contracts.ts";
-import { integrateVisualExtinctionMagnitude } from "./galaxy-radiance.ts";
+import type { ObservationMode, ViewCamera } from "./contracts.ts";
+import { extinctionRatio, integrateVisualExtinctionMagnitude } from "./galaxy-radiance.ts";
 import { projectDirectionPerspective } from "./projection.ts";
 import { extendedSourceAxes, projectExtendedAxis } from "./extended-source-frame.ts";
 import { scaleVector, subtractVector } from "../physics/vector.ts";
@@ -193,6 +193,7 @@ export const allExtragalacticSources: readonly ExtragalacticSource[] = [
 export function prepareExtragalacticSources(
   sources: readonly ExtragalacticSource[],
   observerPositionParsec: Vector3,
+  mode: ObservationMode = "camera",
 ): PreparedExtragalacticSource[] {
   return sources.map((source) => {
     const relative = relativePositionParsec(source.positionParsec, observerPositionParsec);
@@ -203,7 +204,7 @@ export function prepareExtragalacticSources(
       y: observerPositionParsec.y + sky.unitDirection.y * dustProbeDistanceParsec,
       z: observerPositionParsec.z + sky.unitDirection.z * dustProbeDistanceParsec,
     };
-    const extinctionMagnitude = integrateVisualExtinctionMagnitude(
+    const extinctionMagnitude = extinctionRatio(mode) * integrateVisualExtinctionMagnitude(
       observerPositionParsec,
       dustTarget,
       18,

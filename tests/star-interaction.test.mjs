@@ -47,15 +47,19 @@ test('photo blending has transparent outer pixels and preserves the central stru
 });
 
 test('wide-field photographs use their actual field and have finite sky-aligned projected axes',()=>{
-  for(const [id,widthDegrees] of [['omega-centauri-image',.848],['m42-image',59.95/60],['m31-image',362/60]]){
-    const source=deepSkyImageSources.find(source=>source.id===id);
+  const widths=new Map([['omega-centauri-image',.848],['m42-image',59.95/60],['m31-image',362/60]]);
+  const oriented=deepSkyImageSources.filter(source=>source.imageRightUnit);
+  assert.ok(oriented.length>=7);
+  for(const source of oriented){
+    const id=source.id;
+    const widthDegrees=widths.get(id);
     const direction={x:source.positionParsec.x-observer.x,y:source.positionParsec.y,z:source.positionParsec.z};
     const camera=resolveQuickView(direction,{azimuthDegrees:0,elevationDegrees:0,horizontalFieldOfViewDegrees:10},zenith,false).camera;
     const projected=projectDeepSkyImageSources([source],observer,camera,1000,600)[0];
-    assert.ok(Math.abs(projected.majorAngularDiameterDegrees-widthDegrees)<1e-7);
+    if(widthDegrees) assert.ok(Math.abs(projected.majorAngularDiameterDegrees-widthDegrees)<1e-7);
     assert.ok([projected.imageRightCanvasX,projected.imageRightCanvasY,projected.imageDownCanvasX,projected.imageDownCanvasY].every(Number.isFinite));
     const determinant=projected.imageRightCanvasX*projected.imageDownCanvasY-projected.imageRightCanvasY*projected.imageDownCanvasX;
-    assert.ok(Math.abs(determinant)>1);
+    assert.ok(determinant>1, id+' must preserve the photograph’s handedness');
   }
 });
 
@@ -100,4 +104,18 @@ test('photos screen against the visible sky and are below the terrain; dark phot
   const scene=await readFile(new URL('../app/components/planetarium-scene.tsx',import.meta.url),'utf8');
   assert.match(scene,/photoContext\.drawImage\(image/);
   assert.doesNotMatch(scene,/context\.rotate\(\(galaxy\.positionAngleDegrees/);
+});
+
+test('only a direct hit can identify a simulated point and it never borrows a Gaia record',()=>{
+  const camera={azimuthDegrees:0,elevationDegrees:0,horizontalFieldOfViewDegrees:60};
+  const vertices=new Float32Array([0,10,0,0,0,0,2,1,1,1,0, 10,0,0,0,0,0,2,1,1,1,0]);
+  const field={position:observer,timeYears:0,vertices,gaiaRows:Uint32Array.of(157)};
+  const pick=(data,x,radius)=>pickObservedStar([],camera,observer,0,1000,600,x,300,12,zenith,'space','camera',-18,null,data,radius);
+  assert.equal(pick(field,500),null);
+  assert.equal(pick(field,505,4),null);
+  const hit=pick(field,500,4);
+  assert.equal(hit.role,'model-population-tracer');
+  assert.equal(hit.distanceParsec,10);
+  assert.equal(hit.apparentVisualMagnitude,2);
+  assert.equal(pick({...field,gaiaRows:undefined},500,4).role,'model-population-tracer');
 });

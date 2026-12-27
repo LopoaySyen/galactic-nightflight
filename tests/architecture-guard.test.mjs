@@ -71,6 +71,7 @@ test("the renderer has no stochastic sky, sky texture or position-driven visual 
   const kinematics = await readFile(kinematicsUrl, "utf8");
   const engine = await readFile(new URL("../lib/rendering/stellar-engine.ts", import.meta.url), "utf8");
   const solar = await readFile(new URL("../lib/rendering/solar-radiance.ts", import.meta.url), "utf8");
+  const foreground = await readFile(new URL("../lib/rendering/resolved-foreground.ts", import.meta.url), "utf8");
   const computeWorker = await readFile(new URL("../lib/rendering/sky-compute.worker.ts", import.meta.url), "utf8");
   for (const forbiddenPattern of [
     /Math\.random/,
@@ -80,14 +81,14 @@ test("the renderer has no stochastic sky, sky texture or position-driven visual 
     /positionDependentExposure/,
     /preRenderedSkyInterpolation/,
   ]) {
-    for (const inspectedSource of [source, modelCatalog, galaxyRadiance, extragalacticCatalog, atmosphere, kinematics, computeWorker, engine, solar]) {
+    for (const inspectedSource of [source, modelCatalog, galaxyRadiance, extragalacticCatalog, atmosphere, kinematics, computeWorker, engine, solar, foreground]) {
       assert.doesNotMatch(inspectedSource, forbiddenPattern);
     }
   }
   assert.match(source, /projectNumericalBenchmark/);
   const computeHook = await readFile(new URL("../app/components/use-sky-computation.ts", import.meta.url), "utf8");
   assert.match(computeWorker, /renderGalaxyAllSkyRadiancePixels/);
-  assert.match(computeWorker, /stellar\.prepare\(request\)/);
+  assert.match(computeWorker, /stellar\.prepare\(request,\s*request.layer\s*===\s*'points'\s*\?\s*deliverStars\s*:\s*undefined\)/);
   assert.match(engine, /prepareGalaxyPointSources/);
   assert.match(solar, /galaxyPixelWriter/);
   assert.match(computeHook, /new Worker/);

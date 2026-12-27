@@ -867,8 +867,11 @@ test('cached stellar photometry never freezes live parallax or short time change
   const initial=projectPreparedGalaxyPointSources(prepared,camera,1000,600,{x:0,y:0,z:0},0)[0];
   const moved=projectPreparedGalaxyPointSources(prepared,camera,1000,600,{x:0,y:0.01,z:0},0)[0];
   const later=projectPreparedGalaxyPointSources(prepared,camera,1000,600,{x:0,y:0,z:0},1)[0];
-  assert.ok(moved.canvasX < initial.canvasX);
-  assert.ok(later.canvasX > initial.canvasX);
+  // At Galactic longitude zero, +Y is to screen left. A camera moving
+  // toward +Y sees the source drift right; the source itself moves left.
+  const focal = 500/Math.tan(41*Math.PI/180);
+  nearlyEqual(moved.canvasX-initial.canvasX,focal*.01/10);
+  nearlyEqual(initial.canvasX-later.canvasX,focal*100*1.022712165e-6/10);
   assert.ok(Math.abs(moved.distanceParsec-Math.hypot(10,0.01))<1e-12);
 });
 

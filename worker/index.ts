@@ -1,4 +1,4 @@
-import { musicResponse } from './music.ts';
+import { serveMusic } from './music.ts';
 import { serveGaiaCatalogue } from './gaia-catalogue.ts';
 import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } from "vinext/server/image-optimization";
 import handler from "vinext/server/app-router-entry";
@@ -26,8 +26,7 @@ const worker = {
     const url = new URL(request.url);
 
     if (url.pathname.startsWith('/api/music/') && url.pathname.endsWith('.mp3')) {
-      url.pathname = url.pathname.slice('/api'.length);
-      return musicResponse(request, await env.ASSETS.fetch(new Request(url,request)));
+      return serveMusic(request, env.ASSETS);
     }
 
     if (url.pathname.startsWith('/api/gaia/')) {

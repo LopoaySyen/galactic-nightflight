@@ -10,7 +10,7 @@ export function useSkyComputation(emitters: PointSourceSample[], position: Vecto
   timeYears: number, mode: ObservationMode, grade: GalaxyColourGrade, moving: boolean,
   fieldCache:GalacticFieldCache|null=null,
   captureCoarseSky?:(request:SkyComputeRequest)=>Uint8ClampedArray|null,
-  referenceSky = false, includeModel = true, gaia?: {buffer:ArrayBuffer; excluded:number[]}) {
+  referenceSky = false, includeModel = true, gaia?: {buffer:ArrayBuffer; excluded:number[]}, scrubbing=false) {
   const [result, setResult] = useState<SkyComputeResult | null>(null);
   const [points, setPoints] = useState<SkyPointResult | null>(null);
   const [state, setState] = useState<"updating" | "ready" | "failed">("updating");
@@ -37,7 +37,8 @@ export function useSkyComputation(emitters: PointSourceSample[], position: Vecto
     const key=(request:SkyComputeRequest,layer:"points"|"radiance")=>
       layer==="radiance" && referenceRef.current ? [request.mode,request.grade,"solar"].join("|") :
       [request.position.x,request.position.y,request.position.z,request.mode,request.width,
-        layer==="points"?request.timeYears:request.grade,layer==="points"?request.catalogueVersion:fieldCacheRef.current?1:0].join("|");
+        layer==="points"?request.timeYears:request.grade,layer==="points"?request.catalogueVersion:fieldCacheRef.current?1:0,
+        layer==="points" && request.scrubbing].join("|");
     const report=()=>setState(queues.some(queue=>queue.failed)?"failed":queues.every(queue=>queue.ready)?"ready":"updating");
     pumpRef.current=()=>{
       const latest=latestRef.current;if(!latest)return;
@@ -63,7 +64,7 @@ export function useSkyComputation(emitters: PointSourceSample[], position: Vecto
         // prepared epoch. Refresh dust at the same travel/time thresholds
         // used by the point engine, then do one exact solve when stopped.
         const prior = queue.last;
-        if (!sky && latest.moving && prior && prior.mode===latest.mode && prior.catalogueVersion===latest.catalogueVersion &&
+        if (!sky && latest.moving && prior && prior.scrubbing===latest.scrubbing && prior.mode===latest.mode && prior.catalogueVersion===latest.catalogueVersion &&
           Math.abs(prior.timeYears-latest.timeYears)<1000 &&
           Math.hypot(prior.position.x-latest.position.x, prior.position.y-latest.position.y, prior.position.z-latest.position.z)<1) {
           queue.ready=true;
@@ -82,8 +83,12 @@ export function useSkyComputation(emitters: PointSourceSample[], position: Vecto
         const message=event.data;
         if(message.id!==queue.active?.id)return;
         const desired=latestRef.current;
+        // Map previews render at their own position, even if the pointer has
+        // moved on. A completed jump still requires the requested position.
+        const dragSample=queue.layer==='points' && queue.active.scrubbing && desired?.scrubbing;
         const fresh='position' in message && !!desired &&
-          Math.hypot(message.position.x-desired.position.x,message.position.y-desired.position.y,message.position.z-desired.position.z)<5 &&
+          (dragSample || Math.hypot(message.position.x-desired.position.x,message.position.y-desired.position.y,message.position.z-desired.position.z)<
+            (queue.layer==='points' && desired.moving ? 50 : 5)) &&
           queue.active?.mode===desired.mode && (queue.layer==='points'?queue.active?.catalogueVersion===desired.catalogueVersion:queue.active?.grade===desired.grade);
         if(message.kind==="points"){if(fresh)setPoints(message);return;}
         if(message.kind==="preview"){
@@ -145,8 +150,8 @@ export function useSkyComputation(emitters: PointSourceSample[], position: Vecto
   useEffect(()=>{
     referenceRef.current = referenceSky;
     latestRef.current={id:++sequenceRef.current,position,timeYears,mode,grade,
-      moving,width:moving?128:384,catalogueVersion:versionRef.current};
+      moving,scrubbing,width:moving?128:384,catalogueVersion:versionRef.current};
     pumpRef.current();
-  },[emitters,includeModel,gaia,position,timeYears,mode,grade,moving,fieldCache,referenceSky]);
+  },[emitters,includeModel,gaia,position,timeYears,mode,grade,moving,fieldCache,referenceSky,scrubbing]);
   return {result,points,state};
 }

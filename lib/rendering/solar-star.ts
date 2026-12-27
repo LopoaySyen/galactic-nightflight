@@ -14,6 +14,15 @@ export const sunStar:PointSourceSample={
     sourceUrl:'https://science.nasa.gov/sun/facts/'},
 };
 
+/** A magnitude-selected sample thins out beyond its survey volume. The
+ * centre must move with the sample, even if the observer stays fixed. */
+export function solarSurveyWeight(observer:Vector3, timeYears:number) {
+  const sun=pointSourcePositionAtTime(sunStar,timeYears);
+  const distance=Math.hypot(observer.x-sun.x,observer.y-sun.y,observer.z-sun.z);
+  const t=Math.min(1,Math.max(0,(distance-100)/900));
+  return 1-t*t*(3-2*t);
+}
+
 /** The solar-neighbourhood preset sits at the Sun's reference coordinate,
  * so its sky direction there is undefined. Never invent an RA/Dec or bearing. */
 export function directionToSun(observer:Vector3,timeYears:number):Vector3|null{

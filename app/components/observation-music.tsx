@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useObservationLanguage } from './observation-language';
 import { SoundtrackPlayer, initialMusic, type MusicState } from '@/lib/audio/soundtrack-player';
-import { openingTheme, soundtracks, themePositionKey, zoneNames, type SoundtrackZone } from '@/lib/audio/soundtrack-selection';
+import { featuredScores, openingTheme, soundtracks, themePositionKey, zoneNames, type SoundtrackZone } from '@/lib/audio/soundtrack-selection';
 
 const STORAGE_KEY = 'nightflight-music-settings';
 const clock = (seconds: number) => {
@@ -11,7 +11,7 @@ const clock = (seconds: number) => {
   return `${Math.floor(time / 60)}:${String(time % 60).padStart(2, '0')}`;
 };
 
-export function ObservationMusic({ position }: { position: { x: number; y: number; z: number } }) {
+export function ObservationMusic({ position, ready }: { ready: boolean; position: { x: number; y: number; z: number } }) {
   const { language } = useObservationLanguage();
   const en = language === 'en';
   const [open, setOpen] = useState(false);
@@ -21,7 +21,11 @@ export function ObservationMusic({ position }: { position: { x: number; y: numbe
   const trigger = useRef<HTMLButtonElement | null>(null);
   const livePosition = useRef(position);
   const themeTime = useRef<number | null>(null);
+  // A shared view supplies its position on entry. Start the first piece
+  // there, before applying the normal travel delay to subsequent moves.
+  useEffect(() => { livePosition.current = position; player.current?.updatePosition(position); }, [position]);
   useEffect(() => {
+    if (!ready) return;
     const music = new SoundtrackPlayer(setState);
     player.current = music;
     try {
@@ -48,8 +52,7 @@ export function ObservationMusic({ position }: { position: { x: number; y: numbe
       document.removeEventListener('keydown', wake);
       music.dispose(); player.current = null;
     };
-  }, []);
-  useEffect(() => { livePosition.current = position; player.current?.updatePosition(position); }, [position]);
+  }, [ready]);
   useEffect(() => {
     if (!open) return;
     const outside = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
@@ -77,7 +80,7 @@ export function ObservationMusic({ position }: { position: { x: number; y: numbe
   return <section ref={root} className="observation-music" aria-label={en ? 'Stargazing music' : '星空配乐'} onKeyDown={event => {
     if (event.key === 'Escape' && open) { event.stopPropagation(); setOpen(false); trigger.current?.focus(); }
   }}>
-    <button ref={trigger} type="button" aria-label={en ? 'Night music' : '星空配乐'} className={`music-trigger${playing && !state.muted && state.volume > 0 ? ' is-playing' : ''}`} aria-expanded={open} aria-controls="nightflight-music-panel" onClick={() => setOpen(value => !value)}>
+    <button ref={trigger} disabled={!ready} type="button" aria-label={en ? 'Night music' : '星空配乐'} className={`music-trigger${playing && !state.muted && state.volume > 0 ? ' is-playing' : ''}`} aria-expanded={open} aria-controls="nightflight-music-panel" onClick={() => setOpen(value => !value)}>
       <span className="music-signal" aria-hidden="true"><i/><i/><i/></span>
       <span>{en ? 'Night music' : '星空配乐'}</span>
     </button>
@@ -109,9 +112,9 @@ export function ObservationMusic({ position }: { position: { x: number; y: numbe
         : state.mode === 'continuous' ? (en ? 'Play the next local piece without a break.' : '根据所在区域连续选曲，中间不留白。')
         : (en ? 'Local selections with 25–95 seconds of stillness.' : '随所在区域选曲，两首之间安静 25 到 95 秒。')}</p>
       <div className="music-featured">
-        {soundtracks.slice(-2).map(track => <button type="button" key={track.id} aria-pressed={track.id === state.track?.id}
+        {featuredScores(state.zone).map(track => <button type="button" key={track.id} aria-pressed={track.id === state.track?.id}
           onClick={() => { void player.current?.play(track); saveSettings(); }}>
-          <small>{track.zone === 'solar' ? (en ? 'Theme' : '主题曲') : (en ? 'Interlude' : '间奏')}</small>
+          <small>{track.zone === 'solar' ? (en ? 'Theme' : '主题曲') : track.zone === 'outer' ? (en ? 'Interlude' : '间奏') : zoneNames[track.zone][en ? 1 : 0]}</small>
           {en ? track.titleEn : track.title}
         </button>)}
       </div>

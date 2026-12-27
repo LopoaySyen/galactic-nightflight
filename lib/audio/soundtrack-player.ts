@@ -1,4 +1,4 @@
-import { CROSSFADE_SECONDS, DEFAULT_MUSIC_VOLUME, openingTheme, streamUrl, SoundtrackSequence, soundtrackZone, randomSilenceSeconds, type Soundtrack, type SoundtrackZone } from './soundtrack-selection.ts';
+import { CROSSFADE_SECONDS, DEFAULT_MUSIC_VOLUME, regionalThemes, streamUrl, SoundtrackSequence, soundtrackZone, randomSilenceSeconds, type Soundtrack, type SoundtrackZone } from './soundtrack-selection.ts';
 
 export type PlayMode = 'spaced' | 'continuous' | 'repeat';
 export type MusicState = {
@@ -178,12 +178,17 @@ export class SoundtrackPlayer {
   }
   updatePosition(position: Position) {
     this.position = { ...position };
-    const next = soundtrackZone(position, this.state.zone);
+    const starting = this.firstPlay && this.state.status === 'waiting' && !this.incoming;
+    const next = soundtrackZone(position, starting ? undefined : this.state.zone);
     if (next === this.state.zone) {
       if (this.regionTimer) clearTimeout(this.regionTimer);
       this.regionTimer = null; this.regionCandidate = null; return;
     }
-    if (!this.wantsPlayback) { this.emit({ zone: next }); return; }
+    if (starting || !this.wantsPlayback) {
+      if (this.regionTimer) clearTimeout(this.regionTimer);
+      this.regionTimer = null; this.regionCandidate = null;
+      this.emit({ zone: next }); return;
+    }
     if (next === this.regionCandidate) return;
     if (this.regionTimer) clearTimeout(this.regionTimer);
     this.regionCandidate = next;
@@ -210,8 +215,9 @@ export class SoundtrackPlayer {
       const resumed = this.context!.resume();
       const resume = this.state.status === 'paused' ? this.active?.track : undefined;
       const cued = this.firstPlay ? this.state.track : null;
-      const selected = track ?? this.pendingTrack ?? resume ?? cued ?? (this.firstPlay && this.state.zone === 'solar'
-        ? openingTheme : this.sequence.next(this.state.zone, this.position));
+      const selected = track ?? this.pendingTrack ?? resume ?? cued ?? (this.firstPlay
+        ? regionalThemes[this.state.zone]
+        : this.sequence.next(this.state.zone, this.position));
       this.pendingTrack = selected;
       if (this.active?.track.id === selected.id) {
         await Promise.all([resumed, this.active.audio.play()]);
@@ -274,7 +280,9 @@ export class SoundtrackPlayer {
       if (voice !== this.active) this.release(voice);
       else voice.audio.pause();
     }
-    this.emit({ status: 'paused', enabled: false });
+    // Pausing during the arrival delay cancels the crossfade. Retain the
+    // location so the next selection still belongs to this region.
+    this.emit({ status: 'paused', enabled: false, zone: soundtrackZone(this.position, this.state.zone) });
   }
   dispose() {
     this.pause(); this.disposed = true;

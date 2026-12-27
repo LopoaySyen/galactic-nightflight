@@ -2,7 +2,7 @@
 import { useObservationLanguage } from './observation-language';
 
 import {useDeferredValue,useEffect,useMemo,useRef,useState} from 'react';
-import {savedSkyObjects,searchSkyObjects,type SkySearchEntry} from '@/lib/rendering/sky-search';
+import {gaiaSampleShortcut,savedSkyObjects,searchSkyObjects,type SkySearchEntry} from '@/lib/rendering/sky-search';
 import { useSkyCollection } from './sky-collection';
 import type { PointSourceSample } from '@/lib/rendering/contracts';
 import { FlightIcon } from './flight-icon';
@@ -46,7 +46,9 @@ export function SkySearch({index,gaia,gaiaRecord,loading,failed,onSelect,onClose
     : failed ? t('部分星表未能载入；当前搜索已载入的数据。')
     : savedOnly && temporary ? (en ? 'Available until you leave this page.' : '浏览器无法保存收藏，仅在本次页面中可用。')
     : savedOnly && !query.trim() ? (en ? 'Saved in this browser · newest first' : '保存在此浏览器中，最近收藏的排在前面。')
-    : query.trim() ? t('选择结果即可暂停时间、定位并查看资料。') : t('常用天体');
+    : gaiaSampleShortcut(query) && results[0]?.id.startsWith('gaia-dr3-bright-')
+      ? (en ? 'Short numbers refer to rows in the local sample. For a source ID, enter Gaia DR3 and the full number.' : '短编号对应本地样本序号。查询官方编号时，请输入 Gaia DR3 和完整编号。')
+    : query.trim() ? (results.length ? t('选择结果即可暂停时间、定位并查看资料。') : (en?'No matches':'没有匹配结果')) : t('常用天体');
   const current=Math.min(active,Math.max(0,results.length-1)),pending=query!==deferredQuery;
   const listRef=useRef<HTMLUListElement>(null),inputRef=useRef<HTMLInputElement>(null);
   useEffect(()=>{inputRef.current?.focus({preventScroll:true});},[]);
@@ -66,7 +68,11 @@ export function SkySearch({index,gaia,gaiaRecord,loading,failed,onSelect,onClose
         if(event.nativeEvent.isComposing)return;
         if(event.key==='ArrowDown'&&results.length){event.preventDefault();setActive(Math.min(current+1,results.length-1));}
         if(event.key==='ArrowUp'&&results.length){event.preventDefault();setActive(Math.max(0,current-1));}
-        if(event.key==='Enter'&&!event.nativeEvent.isComposing){event.preventDefault();if(!pending&&results[current])void choose(results[current]);}
+        if(event.key==='Enter'){
+          event.preventDefault();
+          const target=pending ? searchSkyObjects(scope,query,1,savedOnly ? undefined : gaia)[0] : results[current];
+          if(target)void choose(target);
+        }
         if(event.key==='Escape'){event.preventDefault();event.stopPropagation();onClose();}
       }}/>
     <div className="search-collection" role="group" aria-label={en ? 'Search in' : '搜索范围'}>
@@ -78,7 +84,7 @@ export function SkySearch({index,gaia,gaiaRecord,loading,failed,onSelect,onClose
     <p className="sky-search-status" role="status">{pending?t('正在匹配…'):status}</p>
     <ul id="sky-search-results" ref={listRef} role="listbox" aria-label={t("匹配的天体")} aria-busy={pending}>
       {results.map((entry,i)=><li key={`${entry.kind}-${entry.id}`} role="presentation"><button id={`sky-result-${i}`} type="button" role="option" tabIndex={-1} aria-selected={i===current}
-        onMouseDown={event=>event.preventDefault()} onMouseEnter={()=>setActive(i)} onClick={()=>void choose(entry)}>
+        onMouseDown={event=>event.preventDefault()} onMouseEnter={()=>setActive(i)} onClick={()=>{if(!pending)void choose(entry);}}>
         <span className="sky-result-kind">{entry.kind==='star'?t('恒星'):t(entry.subtitle)}</span><span className="sky-result-name"><strong>{language==='en'&&entry.titleEn?entry.titleEn:t(entry.title)}</strong><small>{language==='en'&&entry.subtitleEn?entry.subtitleEn:t(entry.subtitle)}</small></span><span className="sky-result-action">{!savedOnly && ids.has(entry.id) && <FlightIcon name="star" size={14}/>}{t("定位")}</span>
       </button></li>)}
     </ul>

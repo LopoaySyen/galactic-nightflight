@@ -178,5 +178,29 @@
     "src": "/music/15-drift.mp3",
     "byteLength": 2306389,
     "character": "拨弦与中提琴 · 间奏"
+  },
+  {
+    "id": "16-inner-adagio",
+    "title": "银心慢板",
+    "titleEn": "Adagio at the Centre",
+    "zone": "core",
+    "bpm": 60,
+    "meter": 4,
+    "durationSeconds": 96,
+    "src": "/music/16-inner-adagio.mp3",
+    "byteLength": 3073640,
+    "character": "柔音钢琴与大提琴 · 慢板"
+  },
+  {
+    "id": "17-across-the-arms",
+    "title": "穿过旋臂",
+    "titleEn": "Across the Arms",
+    "zone": "disc",
+    "bpm": 60,
+    "meter": 3,
+    "durationSeconds": 126,
+    "src": "/music/17-across-the-arms.mp3",
+    "byteLength": 4033640,
+    "character": "竖琴、长笛与弦乐 · 三拍子"
   }
 ]

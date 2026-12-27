@@ -160,11 +160,20 @@
   .planetarium-shell .tour-back { top: 14px; left: 12px; font-size: 12px; padding-inline: 11px; gap: 4px; }
 }
 @media(max-width: 760px) and (orientation:portrait) {
+  /* Keep the optical axis and the exported photo centred, move all sky layers together. */
+  .planetarium-shell.is-touring { --tour-lift: min(16dvh, 118px); }
+  .planetarium-shell.is-touring > canvas { transform: translateY(calc(-1 * var(--tour-lift))); }
+  .sky-tour { background: linear-gradient(0deg, #020711 var(--tour-lift), #020711ab calc(var(--tour-lift) + 80px), transparent calc(var(--tour-lift) + 175px)); }
   .tour-console { bottom: max(16px,env(safe-area-inset-bottom)); left: 6vw; width: 88vw; right: auto; }
   .tour-caption { bottom: calc(max(16px,env(safe-area-inset-bottom)) + 96px); max-width: 88vw; left: 6vw; }
   .tour-caption h2 { margin: 7px 0; font-size: 26px; }
   .tour-caption p { margin-bottom: 5px; font-size: 13px; }
   .tour-caption a { font-size: 11px; }
+}
+@media(max-height: 600px) and (orientation:landscape) {
+  .sky-tour { background: radial-gradient(ellipse 51% 77% at 0 100%, #020711f5, transparent), radial-gradient(ellipse 48% 46% at 100% 100%, #020711f5, transparent); }
+  .tour-console { right:max(2.5vw, env(safe-area-inset-right)); width:clamp(236px, 33vw, 320px); bottom:max(12px, env(safe-area-inset-bottom)); }
+  .tour-caption { left:max(2.5vw, env(safe-area-inset-left)); max-width:32vw; bottom:max(12px, env(safe-area-inset-bottom)); }
 }
 @media(max-height: 600px) {
   .tour-caption h2 { font-size: 21px; margin-block: 5px; }
@@ -321,7 +330,7 @@
 
 /* The compact sheet leaves the centre of a portrait sky unobstructed. */
 .detail-height { display: none; }
-@media (max-width: 760px) and (orientation: portrait) {
+@media (max-width: 800px) and (orientation: portrait) {
   .planetarium-shell .star-detail {
     width: min(440px,calc(100vw - 20px)); bottom: max(74px,calc(64px + env(safe-area-inset-bottom)));
     max-height: max(136px,calc(46dvh - 76px)); padding: 0 18px 18px;

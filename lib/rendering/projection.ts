@@ -1,4 +1,5 @@
 import {
+  crossProduct,
   dotProduct,
   normalizeVector,
   type Vector3,
@@ -31,7 +32,9 @@ export function createCameraBasis(camera: ViewCamera): CameraBasis {
       y: cosineElevation * Math.sin(azimuth),
       z: Math.sin(elevation),
     },
-    right: { x: -Math.sin(azimuth), y: Math.cos(azimuth), z: 0 },
+    // We look out from inside the celestial sphere. Screen right is
+    // forward × up. With north up, increasing celestial east is on the left.
+    right: { x: Math.sin(azimuth), y: -Math.cos(azimuth), z: 0 },
     up: {
       x: -Math.sin(elevation) * Math.cos(azimuth),
       y: -Math.sin(elevation) * Math.sin(azimuth),
@@ -41,15 +44,10 @@ export function createCameraBasis(camera: ViewCamera): CameraBasis {
   if (camera.upDirection) {
     const zenith = camera.upDirection;
     const forward = basis.forward;
-    const right = { x: zenith.y*forward.z-zenith.z*forward.y,
-      y: zenith.z*forward.x-zenith.x*forward.z, z: zenith.x*forward.y-zenith.y*forward.x };
+    const right = crossProduct(forward, zenith);
     if (Math.hypot(right.x,right.y,right.z) > 1e-6) {
       basis.right = normalizeVector(right);
-      basis.up = {
-        x: forward.y*basis.right.z-forward.z*basis.right.y,
-        y: forward.z*basis.right.x-forward.x*basis.right.z,
-        z: forward.x*basis.right.y-forward.y*basis.right.x,
-      };
+      basis.up = crossProduct(basis.right, forward);
     }
   }
   return basis;

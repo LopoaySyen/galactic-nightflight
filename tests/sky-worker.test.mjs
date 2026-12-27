@@ -65,7 +65,9 @@ test('travel near the reported central position keeps stars and retains the shar
     assert.deepEqual(selected.map(message=>message.kind),['points','ack']);
     assert.equal(selected[0].sources[0].id,'new-target');
     assert.equal(selected[0].sources.length,moved[0].sources.length+1);
-    assert.deepEqual(selected[0].vertices,moved[0].vertices);
+    const baseline = moved[0].vertices;
+    const matches = vertices => vertices.length === baseline.length && vertices.every((value,i) => value === baseline[i]);
+    assert.ok(matches(selected[0].vertices), 'updating the selection should reuse the current stellar field');
     worker.postMessage({catalogue:[selectedStar],includeModel:false});
     const measured=await request({...initial,id:5,position:moved[0].position,timeYears:2000,width:32,catalogueVersion:3,layer:'points'});
     assert.equal(measured[0].vertices.length,0);
@@ -74,8 +76,23 @@ test('travel near the reported central position keeps stars and retains the shar
     assert.ok(measured[0].galaxies.every(g=>g.evidence==='catalogued-local-group'));
     worker.postMessage({catalogue:[selectedStar],includeModel:true});
     const restored=await request({...initial,id:6,position:moved[0].position,timeYears:2000,width:32,catalogueVersion:4,layer:'points'});
-    assert.deepEqual(restored[0].vertices,selected[0].vertices);
-    assert.deepEqual(restored[0].galaxies,selected[0].galaxies);
+    assert.deepEqual(restored.map(message=>message.kind),['points','points','ack']);
+    const [local,full]=restored;
+    assert.equal(local.partial,true);
+    assert.ok(!full.partial);
+    assert.ok(local.vertices.length>0 && local.vertices.length<full.vertices.length);
+    assert.ok(local.vertices.every((value,i)=>value===full.vertices[i]), 'the foreground must persist as distant tracers arrive');
+    assert.ok(matches(full.vertices), 'restoring the model must reproduce the entire field');
+    assert.deepEqual(full.galaxies,selected[0].galaxies);
+    const drag={...initial,id:7,layer:'points',position:moved[0].position,timeYears:2000,catalogueVersion:4,scrubbing:true,moving:true};
+    const sample=await request(drag);
+    assert.deepEqual(sample.map(message=>message.kind),['points','ack']);
+    assert.equal(sample[0].partial,true);
+    assert.equal(sample[0].vertices.length,local.vertices.length);
+    assert.ok(sample[0].vertices.every((v,i)=>v===baseline[i]));
+    const stop=await request({...drag,id:8,scrubbing:false,moving:false,width:384});
+    assert.ok(matches(stop.at(-2).vertices),'releasing at the same coordinate always restores the entire field');
+    assert.ok(!stop.at(-2).partial);
   } finally { await worker.terminate(); }
 });
 
@@ -129,6 +146,15 @@ test('cached volume refines without blurry previews and restores a previous stop
     assert.deepEqual(a.map(message=>message.kind),['radiance']);
     assert.equal(a[0].coarsePixels.length,a[0].pixels.length);
     assert.ok(a[0].pixels.some((value,index)=>value!==a[0].coarsePixels[index]),'refinement must restore dust structure');
+    const night=await request({...first,id:15,mode:'dark-adapted'},true);
+    assert.equal(night[0].kind,'radiance','switching visible responses should not launch another integral');
+    const {renderGalaxyAllSkyRadiancePixels,sampleGalacticDustDensity}=await import('../lib/rendering/galaxy-radiance.ts');
+    const {createGalacticFieldCache}=await import('../lib/rendering/galaxy-field-cache.ts');
+    const cache=createGalacticFieldCache(new Uint8Array(gunzipSync(await readFile(new URL('../public/data/galaxy-field-v1.bin.gz',import.meta.url)))));
+    const fresh=renderGalaxyAllSkyRadiancePixels(first.position,'dark-adapted',64,32,first.grade,undefined,
+      p=>({...cache.sampleStellar(p),dustRelativeDensity:sampleGalacticDustDensity(p)}));
+    assert.deepEqual(night[0].pixels,fresh);
+    assert.deepEqual(night[0].coarsePixels,renderGalaxyAllSkyRadiancePixels(first.position,'dark-adapted',64,32,first.grade,undefined,cache.sample));
     const b=await request({...first,id:11,position:{x:-3500,y:400,z:60}});
     assert.notDeepEqual(b[0].pixels,a[0].pixels,'relocating must change the sky');
     // A real cache hit finishes before a following cancel. A new striped

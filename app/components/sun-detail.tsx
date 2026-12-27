@@ -4,6 +4,23 @@ import {sunStar,directionToSun} from '@/lib/rendering/solar-star';
 import {earthSolarNoon,EARTH_MIN_DATE,EARTH_MAX_DATE,type EarthSettings,type EarthObservation} from '@/lib/rendering/earth-observer';
 import type {Vector3} from '@/lib/physics/vector';
 
+function CoordinateInput({label, value, limit, onValue}:{
+  label:string; value:number; limit:number; onValue:(value:number)=>void;
+}) {
+  return <input type="number" min={-limit} max={limit} step="0.0001" aria-label={label} defaultValue={value}
+    onChange={event=>{
+      const n=event.currentTarget.valueAsNumber;
+      if (Number.isFinite(n) && Math.abs(n)<=limit && n!==value) onValue(n);
+    }}
+    onKeyDown={event=>{if(event.key==='Enter') event.currentTarget.blur();}}
+    onBlur={event=>{
+      const n=event.currentTarget.valueAsNumber;
+      const next=Number.isFinite(n) ? Math.max(-limit,Math.min(limit,n)) : value;
+      event.currentTarget.value=String(next);
+      if (next!==value) onValue(next);
+    }} />;
+}
+
 export function SunDetail({observer,timeYears,onClose,onCentre,onVisit,onEarth,earthSettings,earthView,onEarthChange,onReturn}:{observer:Vector3;timeYears:number;onClose:()=>void;onCentre:()=>void;onVisit:()=>void;onEarth:()=>void;earthSettings:EarthSettings|null;earthView:EarthObservation|null;onEarthChange:(settings:EarthSettings,centre?:boolean)=>void;onReturn?:()=>void}){
   const {language,locale}=useObservationLanguage(),en=language==='en';
   const direction=earthView?.sunDirection??directionToSun(observer,timeYears),distance=earthView?earthView.distanceAu/(648000/Math.PI):direction?Math.hypot(direction.x,direction.y,direction.z):0;
@@ -17,8 +34,14 @@ export function SunDetail({observer,timeYears,onClose,onCentre,onVisit,onEarth,e
       <h3>{en?'Observe from Earth':'站在地球看太阳'}</h3>
       <label>{en?'Date and time (UTC)':'日期与时间（UTC）'}<input type="datetime-local" aria-label={en?'Earth date and time (UTC)':'地球日期与时间（UTC）'} min="1900-01-01T00:00" max="2100-12-31T23:59" value={new Date(earthSettings.utcMillis).toISOString().slice(0,16)} onChange={event=>{const millis=Date.parse(event.target.value+'Z');if(Number.isFinite(millis)&&millis>=EARTH_MIN_DATE&&millis<=EARTH_MAX_DATE)onEarthChange({...earthSettings,utcMillis:millis});}}/></label>
       <div className="earth-coordinate-inputs">
-        <label>{en?'Latitude (°N)':'纬度（北纬为正）'}<input key={'lat'+earthSettings.latitudeDegrees} type="number" min="-90" max="90" step="0.0001" aria-label={en?'Earth latitude':'地球纬度'} defaultValue={earthSettings.latitudeDegrees} onBlur={event=>{const value=Number(event.target.value);const latitude=Number.isFinite(value)?Math.max(-90,Math.min(90,value)):earthSettings.latitudeDegrees;event.target.value=String(latitude);onEarthChange({...earthSettings,latitudeDegrees:latitude});}}/></label>
-        <label>{en?'Longitude (°E)':'经度（东经为正）'}<input key={'lon'+earthSettings.longitudeDegrees} type="number" min="-180" max="180" step="0.0001" aria-label={en?'Earth longitude':'地球经度'} defaultValue={earthSettings.longitudeDegrees} onBlur={event=>{const value=Number(event.target.value);const longitude=Number.isFinite(value)?Math.max(-180,Math.min(180,value)):earthSettings.longitudeDegrees;event.target.value=String(longitude);onEarthChange({...earthSettings,longitudeDegrees:longitude});}}/></label>
+        <label>{en?'Latitude (°N)':'纬度（北纬为正）'}
+          <CoordinateInput label={en?'Earth latitude':'地球纬度'} value={earthSettings.latitudeDegrees} limit={90}
+            onValue={latitudeDegrees=>onEarthChange({...earthSettings,latitudeDegrees})}/>
+        </label>
+        <label>{en?'Longitude (°E)':'经度（东经为正）'}
+          <CoordinateInput label={en?'Earth longitude':'地球经度'} value={earthSettings.longitudeDegrees} limit={180}
+            onValue={longitudeDegrees=>onEarthChange({...earthSettings,longitudeDegrees})}/>
+        </label>
       </div>
       <div className="earth-clock-actions"><button onClick={()=>onEarthChange({...earthSettings,utcMillis:Date.now()},true)}>{en?'Now':'当前时间'}</button><button onClick={()=>onEarthChange(earthSolarNoon(earthSettings),true)}>{en?'Local solar noon':'当地正午'}</button></div>
       <p className="object-unit-note">{en?'UTC is 8 hours behind Beijing time. Coordinates are a sample location, not your detected location.':'北京时间比 UTC 快 8 小时。初始经纬度是示例，不是自动定位。'}</p>
@@ -32,7 +55,9 @@ export function SunDetail({observer,timeYears,onClose,onCentre,onVisit,onEarth,e
       <div><dt>{en?'Spectral type':'光谱类型'}</dt><dd>G2 V</dd></div>
       <div><dt>{en?'Absolute visual magnitude':'可见光绝对星等'}</dt><dd>{sunStar.absoluteVisualMagnitude}</dd></div>
       <div><dt>{en?'Visual magnitude from Earth':'从地球看太阳的视星等'}</dt><dd>≈ −26.74</dd></div>
-      <div className="star-detail-current"><dt>{en?'Current distance':'距当前观察者'}</dt><dd>{direction?<>{distance<.001?`${format(distance*206264.806)} AU`:`${format(distance)} pc`}<small>{format(distance*3.26156)} {en?'light-years':'光年'}</small></>:en?'At the solar reference position':'位于太阳系参考位置'}</dd></div>
+      <div className="star-detail-current"><dt>{en?'Current distance':'距当前观察者'}</dt><dd>{direction?<>{distance<.001?`${format(distance*206264.806)} AU`:`${format(distance)} pc`}<small>{distance<.001
+        ? format(distance*3.26156*365.25*24*60)+(en?' light-minutes':' 光分')
+        : format(distance*3.26156)+(en?' light-years':' 光年')}</small></>:en?'At the solar reference position':'位于太阳系参考位置'}</dd></div>
     </dl>
     {!direction&&<p className="object-unit-note">{en?'The solar-neighbourhood preset is a Galactic reference point. Enter Earth observation to use the Earth’s orbital position and see the solar disc from about 1 AU away.':'“太阳邻域”是银河尺度的参考点。进入地球观测后，会使用地球公转位置，从约 1 个天文单位外看见太阳的日面。'}</p>}
     {!earthSettings&&<button className="star-centre" onClick={onEarth}>{en?'Observe the Sun from Earth':'在地球上看太阳'}</button>}

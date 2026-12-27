@@ -19,7 +19,7 @@ uniform float elapsedYears, atmosphere, mode, exposure, daylightPenalty, pixelRa
 uniform float scintillationTime, scintillationEnabled;
 uniform float allSky, distanceCut;
 varying vec3 starColour;
-varying float signal, diameter, pulse, glint;
+varying float signal, diameter, pulse, glint, wing;
 ${scintillationGlsl}
 ${pointLensGlsl}
 void main() {
@@ -33,7 +33,7 @@ void main() {
   float altitude = asin(clamp(dot(direction,zenith),-1.0,1.0)) * 57.295779513;
   float attenuation = 0.0;
   pulse = 1.0;
-  glint = 0.0;
+  glint = 0.0; wing = 0.0;
   if (atmosphere > 0.5) {
     float airMass = clamp(1.0/(sin(radians(max(0.0,altitude))) + 0.50572 * pow(max(0.0,altitude)+6.07995,-1.6364)),1.0,40.0);
     float extinction = atmosphere > 1.5 ? (mode > 2.5 ? 0.14 : 0.38) : (mode > 2.5 ? 0.07 : 0.18);
@@ -47,25 +47,31 @@ void main() {
   if (actualDistance<=1e-8 || !lensVisible || (allSky<.5&&front<=0.0) || apparent > limit || (distanceCut>0.0&&distance>distanceCut) || (distanceCut<0.0&&distance<=-distanceCut) || (atmosphere > 0.5 && altitude <= 0.0) || abs(screen.x)>1.05 || abs(screen.y)>1.05) {
     gl_Position=vec4(3.0,3.0,0.0,1.0); gl_PointSize=1.0; signal=0.0; starColour=vec3(0.0); diameter=1.0; return;
   }
-  float gain = mode < 0.5 ? 105.0 : mode < 1.5 ? 155.0 : mode < 2.5 ? 420.0 : 360.0;
-  signal = clamp(1.0-exp(-gain*pow(2.0,exposure)*pow(10.0,-0.4*apparent)),0.0,1.0);
-  float white = mode < 0.5 ? clamp(0.64-0.12*signal,0.52,0.64) : mode < 1.5 ? 0.72 : clamp(0.46-0.2*signal,0.24,0.46);
+  float gain = mode < 0.5 ? 105.0 : mode < 1.5 ? 155.0 : mode < 2.5 ? 154.0 : 178.0;
+  float energy = gain*pow(2.0,exposure)*pow(10.0,-0.4*apparent);
+  signal = energy/(1.0+energy);
+  float white = mode < 0.5 ? clamp(0.64-0.12*signal,0.52,0.64) : mode < 1.5 ? 0.72 : 0.29-0.17*signal;
   vec3 spectrum = mode > 2.5 ? vec3(1.0,0.56+colour.r*0.18,0.72+colour.b*0.12) : colour;
   starColour = pow(mix(spectrum,vec3(1.0),white),vec3(1.0/2.2));
-  // Only the brightest camera sources resolve a diffraction pattern.
-  if (mode>1.5 && mode<2.5 && allSky<0.5) glint = 1.0-smoothstep(-1.0,2.1,apparent);
+  // The core saturates before the wings. Use incident flux to keep
+  // bright stars distinct instead of enlarging every point in the field.
+  if (mode>1.5 && mode<2.5 && allSky<0.5) {
+    wing = energy / (energy + 26.0);
+    glint = 1.0-smoothstep(-0.8,1.8,apparent);
+  }
   diameter = (signal > 0.15 ? 12.0 + glint*15.0 : 4.0) * pixelRatio;
   gl_PointSize=diameter; gl_Position=vec4(screen,0.0,1.0);
 }`;
 const fragmentSource = `precision highp float;
 varying vec3 starColour;
-varying float signal, diameter, pulse, glint;
+varying float signal, diameter, pulse, glint, wing;
 uniform float pixelRatio;
 void main() {
   vec2 offset=(gl_PointCoord-vec2(0.5))*diameter/pixelRatio;
   float radius=length(offset);
-  float core=exp(-0.5*pow(radius/(0.38+0.17*signal),2.0))*pow(signal,0.36);
-  float glow=signal>0.15 ? 0.044*signal*exp(-radius*radius/6.0) : 0.0;
+  float core=exp(-0.5*pow(radius/(0.37+0.33*signal*signal+0.42*wing),2.0))*pow(signal,0.45);
+  float glow=signal>0.15 ? 0.058*signal*signal*exp(-radius*radius/6.0) : 0.0;
+  if(wing>0.0) glow+=0.22*wing*wing/(1.0+radius*radius*0.25);
   if(glint>0.0) {
     float axis=min(abs(offset.x),abs(offset.y));
     glow+=glint*signal*(0.13*exp(-radius*0.42)+0.26*exp(-axis*2.7-radius*.26));

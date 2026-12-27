@@ -3,7 +3,7 @@ import type {Vector3} from '../physics/vector.ts';
 import type {PreparedGalaxyPointSource} from './galaxy-star-renderer.ts';
 import {projectPreparedGalaxyPointSources} from './galaxy-star-renderer.ts';
 import {createCameraBasis} from './projection.ts';
-import {unpackStellarField} from './stellar-buffer.ts';
+import {STAR_STRIDE, unpackStellarField} from './stellar-buffer.ts';
 import type {SkyPointResult} from './sky-compute.worker.ts';
 import {PARSEC_PER_YEAR_PER_KILOMETRE_PER_SECOND} from '../physics/kinematics.ts';
 import type {LensView} from '../physics/gravitational-lensing.ts';
@@ -21,15 +21,16 @@ export const starMagnitudeLimit=(mode:ObservationMode)=>mode==='camera'?12.4:mod
 // Cull the packed positions before building any objects. This box encloses
 // the pick circle, expressed in the camera basis at the current display time.
 // Sources inside the lens influence cone still need exact image projection.
-function gaiaCandidates(field:SkyPointResult,camera:ViewCamera,position:Vector3,time:number,
-  width:number,height:number,x:number,y:number,radius:number,lens:LensView|null) {
+function packedCandidates(field:SkyPointResult,camera:ViewCamera,position:Vector3,time:number,
+  width:number,height:number,x:number,y:number,radius:number,lens:LensView|null,includeModels:boolean) {
   const {vertices:v,gaiaRows,position:origin,timeYears:epoch}=field;
   const {forward,right,up}=createCameraBasis(camera);
   const scale=2*Math.tan(camera.horizontalFieldOfViewDegrees*Math.PI/360)/width;
   const rx=(x-width/2)*scale,ry=(height/2-y)*scale,pad=radius*scale;
   const dt=(time-epoch)*PARSEC_PER_YEAR_PER_KILOMETRE_PER_SECOND;
   const dx=origin.x-position.x,dy=origin.y-position.y,dz=origin.z-position.z;
-  return unpackStellarField(v,origin,epoch,gaiaRows,j=>{
+  const visible = includeModels ? v : v.subarray(0,(gaiaRows?.length ?? 0)*STAR_STRIDE);
+  return unpackStellarField(visible,origin,epoch,gaiaRows,j=>{
     const a=v[j]+dx+v[j+3]*dt,b=v[j+1]+dy+v[j+4]*dt,c=v[j+2]+dz+v[j+5]*dt;
     if (lens) {
       const d=lens.direction,along=a*d.x+b*d.y+c*d.z;
@@ -41,17 +42,19 @@ function gaiaCandidates(field:SkyPointResult,camera:ViewCamera,position:Vector3,
   });
 }
 
-/** Only observational entries can be selected, using the same current camera,
- * position, time and atmospheric visibility as the rendered stars. */
+/** Catalogue selection only by default. The sky can opt in to identifying
+ * simulated points within a smaller radius, without giving them records. */
 export function pickObservedStar(sources:readonly PreparedGalaxyPointSource[],camera:ViewCamera,position:Vector3,timeYears:number,
-  width:number,height:number,x:number,y:number,radius:number,zenith:Vector3,atmosphere:AtmospherePreset,mode:ObservationMode,sunAltitude:number,lens:LensView|null=null,field?:SkyPointResult|null):ProjectedPointSource|null {
+  width:number,height:number,x:number,y:number,radius:number,zenith:Vector3,atmosphere:AtmospherePreset,mode:ObservationMode,sunAltitude:number,lens:LensView|null=null,field?:SkyPointResult|null,modelRadius=0):ProjectedPointSource|null {
   const measured=sources.filter(source=>source.role==='observed-bright-star');
-  const candidates=field?.gaiaRows ? measured.concat(gaiaCandidates(field,camera,position,timeYears,width,height,x,y,radius,lens)) : measured;
+  const candidates=field && (field.gaiaRows || modelRadius>0)
+    ? measured.concat(packedCandidates(field,camera,position,timeYears,width,height,x,y,radius,lens,modelRadius>0)) : measured;
   const projected=projectPreparedGalaxyPointSources(candidates,camera,width,height,position,timeYears,lens);
   let best:ProjectedPointSource|null=null,bestScore=Infinity;
   for(const source of projected){
     const distanceSquared=(source.canvasX-x)**2+(source.canvasY-y)**2;
-    if(!Number.isFinite(distanceSquared)||distanceSquared>radius*radius)continue;
+    const pickRadius=source.role==='model-population-tracer'?modelRadius:radius;
+    if(!Number.isFinite(distanceSquared)||distanceSquared>pickRadius*pickRadius)continue;
     const magnitude=observedStarMagnitude(source,zenith,atmosphere,mode,sunAltitude);
     if(!Number.isFinite(magnitude)||magnitude>starMagnitudeLimit(mode))continue;
     // Close, brighter stars win ties; a nearby faint source cannot steal a bright core.

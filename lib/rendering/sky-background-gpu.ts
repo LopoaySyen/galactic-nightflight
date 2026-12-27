@@ -72,13 +72,23 @@ vec3 cloudDetail(vec3 direction,vec3 radiance) {
       // clouds. Suppress frequencies that cannot survive that projection.
       float footprint=mix(1.0,1.0/max(slope,0.04),crossing);
       float pixel=2.0*tangentHalfFov*distancePc*footprint/resolution.x;
-      vec3 q=p*vec3(1.0/59.0,1.0/59.0,1.0/33.0);
-      float broad=cellValue(q);
-      float medium=cellValue(q.yzx*3.2+0.42*broad);
-      float fine=cellValue(q.zxy*9.8+0.6*medium);
-      float density=broad*(1.0-smoothstep(16.0,46.0,pixel))+0.84*medium*(1.0-smoothstep(9.0,24.0,pixel))
-        +0.68*fine*(1.0-smoothstep(3.0,9.0,pixel));
-      contrast+=(transmission-behind)*density;
+      // Broad clouds are already present in the integrated column. Use
+      // those scales only to bend the fine filaments. In the nearest few
+      // hundred parsecs even a 12 pc cell would cover several degrees.
+      vec3 q=p*vec3(1.0/42.0,1.0/42.0,1.0/24.0);
+      float bend=cellValue(q);
+      float filament=cellValue(q.yzx*3.5+0.55*bend);
+      float fine=cellValue(q.zxy*10.5+0.65*filament);
+      float density=0.7*smoothstep(260.0,780.0,distancePc)*filament*(1.0-smoothstep(5.0,14.0,pixel))
+        +0.8*smoothstep(80.0,310.0,distancePc)*fine*(1.0-smoothstep(1.7,5.0,pixel));
+      if(pixel<1.8) {
+        float fibre=cellValue(q*30.0+0.5*fine);
+        density+=0.52*fibre*(1.0-smoothstep(0.6,1.8,pixel));
+      }
+      // A cloud only obscures stars behind it. The fraction left along
+      // an outgoing ray falls with the thin-disc scale height.
+      float backlight=exp(-max(0.0,abs(p.z)-height)/300.0);
+      contrast+=(transmission-behind)*density*sqrt(transmission)*backlight;
       transmission=behind;
     }
     start+=span;
@@ -93,7 +103,7 @@ vec3 cloudDetail(vec3 direction,vec3 radiance) {
   // A long sample spans independent cells. Its small-scale contrast averages
   // down, especially when seen obliquely from outside the disc.
   float resolved=mix(1.0,inversesqrt(max(1.0,layerStep/80.0)),crossing);
-  return vec3(exp2(0.97*detail*headroom*resolved));
+  return vec3(1.0+0.58*detail*headroom*resolved);
 }
 void main(){
   vec2 screen=gl_FragCoord.xy/resolution*2.0-1.0;
@@ -139,7 +149,9 @@ void main(){
       float airMass=clamp(1.0/(sin(radians(altitude))+0.50572*pow(altitude+6.07995,-1.6364)),1.0,40.0);
       float vertical=atmosphere>1.5 ? (infrared>0.5 ? 0.14:0.38) : (infrared>0.5 ? 0.07:0.18);
       vec3 factors=infrared>0.5 ? vec3(0.32,0.5,0.78):vec3(0.72,1.0,1.55);
-      colour*=pow(vec3(10.0),-0.4*vertical*airMass*factors)*pow(10.0,-0.4*daylightPenalty);
+      // The texture has already been encoded for display. Apply the
+      // wavelength-dependent transmission in linear light, as for exposure.
+      colour*=pow(vec3(10.0),(-0.4/2.2)*vertical*airMass*factors)*pow(10.0,-0.4*daylightPenalty);
       float haze=atmosphere>1.5?1.55:1.0;
       float mu=clamp(dot(direction,sun),-1.0,1.0);
       float sunward=pow(clamp((mu+0.2)/1.2,0.0,1.0),4.0);

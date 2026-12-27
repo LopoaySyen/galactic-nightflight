@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { musicResponse } from '../worker/music.ts';
+import tracks from '../public/music/catalog.json' with {type:'json'};
+import { musicResponse, serveMusic } from '../worker/music.ts';
 
 const bytes = new Uint8Array(Array.from({length:47},(_,i)=>i));
 function fullTrack() {
@@ -50,4 +51,50 @@ test('a streamed asset without a length header can seek using recorded sizes',as
   const result=musicResponse(req,source);
   assert.equal(result.status,206);
   assert.deepEqual(new Uint8Array(await result.arrayBuffer()),bytes.subarray(8,24));
+});
+
+test('HEAD advertises the recording length and seeking even on a bodyless asset',async()=>{
+  const track=tracks.at(-1);
+  const req=new Request('https://local.test/api'+track.src,{method:'HEAD',headers:{Range:'bytes=9-'}});
+  const answer=await serveMusic(req,{fetch:async upstream=>{
+    assert.equal(upstream.method,'HEAD');
+    assert.equal(new URL(upstream.url).pathname,track.src);
+    assert.equal(upstream.headers.has('Range'),false);
+    return new Response(null,{headers:{'Content-Type':'audio/mpeg'}});
+  }});
+  assert.equal(answer.status,200);
+  assert.equal(answer.body,null);
+  assert.equal(answer.headers.get('Content-Length'),String(track.byteLength));
+  assert.equal(answer.headers.get('Accept-Ranges'),'bytes');
+});
+
+test('the asset request disambiguates suffixes and honours If-Range before streaming',async()=>{
+  const track=tracks.at(-2);
+  const url='https://local.test/api'+track.src;
+  const tail=await serveMusic(new Request(url,{headers:{Range:'bytes=-5'}}),{fetch:async upstream=>{
+    assert.equal(upstream.headers.get('Range'),'bytes='+(track.byteLength-5)+'-'+(track.byteLength-1));
+    return new Response(bytes.slice(-5),{status:206});
+  }});
+  assert.deepEqual(new Uint8Array(await tail.arrayBuffer()),bytes.slice(-5));
+  const changed=await serveMusic(new Request(url,{headers:{Range:'bytes=9-','If-Range':'"other"'}}),{fetch:async upstream=>{
+    assert.equal(upstream.headers.has('Range'),false);
+    return fullTrack();
+  }});
+  assert.equal(changed.status,200);
+  assert.deepEqual(new Uint8Array(await changed.arrayBuffer()),bytes);
+});
+
+test('zero-end probes and reversed ranges bypass the dev binding range parser',async()=>{
+  const url='https://local.test/api'+tracks.at(-1).src;
+  const assets={fetch:async upstream=>{
+    assert.equal(upstream.headers.has('Range'),false);
+    return fullTrack();
+  }};
+  const probe=await serveMusic(new Request(url,{headers:{Range:'bytes=0-0'}}),assets);
+  assert.equal(probe.status,206);
+  assert.equal(probe.headers.get('Content-Range'),'bytes 0-0/47');
+  assert.deepEqual(new Uint8Array(await probe.arrayBuffer()),bytes.subarray(0,1));
+  const invalid=await serveMusic(new Request(url,{headers:{Range:'bytes=36-9'}}),assets);
+  assert.equal(invalid.status,416);
+  assert.equal(invalid.headers.get('Content-Range'),'bytes */47');
 });

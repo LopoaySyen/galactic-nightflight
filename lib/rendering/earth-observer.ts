@@ -2,8 +2,8 @@ import {Body, Equator, HelioVector, Observer, ObserverVector, RotateVector, Rota
 import {equatorialDirectionToGalactic} from './observed-star-catalog.ts';
 import {sunStar} from './solar-star.ts';
 import {pointSourcePositionAtTime} from '../physics/kinematics.ts';
-import {addVector, crossProduct, dotProduct, normalizeVector, scaleVector, type Vector3} from '../physics/vector.ts';
-import type {LocalFrame} from './local-frame.ts';
+import {addVector, crossProduct, normalizeVector, scaleVector, type Vector3} from '../physics/vector.ts';
+import {horizonCoordinates, type LocalFrame} from './local-frame.ts';
 
 export const AU_KILOMETRES=149597870.7;
 export const AU_PER_PARSEC=648000/Math.PI;
@@ -33,8 +33,7 @@ export function earthObservation(settings:EarthSettings,galacticYears=0){
   const frame:LocalFrame={xAxis:crossProduct(west,zenith),yAxis:west,zenith};
   const offsetAu=eqToGalactic(addVector(HelioVector(Body.Earth,time),ObserverVector(time,site,false)));
   const observerPosition=addVector(pointSourcePositionAtTime(sunStar,galacticYears),scaleVector(offsetAu,1/AU_PER_PARSEC));
-  const altitudeDegrees=Math.asin(Math.max(-1,Math.min(1,dotProduct(sunDirection,frame.zenith))))/rad;
-  const azimuthDegrees=(Math.atan2(-dotProduct(sunDirection,frame.yAxis),dotProduct(sunDirection,frame.xAxis))/rad+360)%360;
+  const {altitudeDegrees,azimuthDegrees}=horizonCoordinates(sunDirection,frame);
   const angularRadiusDegrees=Math.asin(695700/(sun.dist*AU_KILOMETRES))/rad;
   return {settings,observerPosition,sunDirection,frame,altitudeDegrees,azimuthDegrees,angularRadiusDegrees,distanceAu:sun.dist};
 }

@@ -14,11 +14,11 @@ function readCollection() {
   return new Set<string>();
 }
 
-type Collection = { ids: Set<string>; temporary: boolean; toggle: (id: string) => void };
+type Collection = { photo:ReactNode; ids: Set<string>; temporary: boolean; toggle: (id: string) => void };
 const SavedObjects = createContext<Collection | null>(null);
 export const useSkyCollection = () => useContext(SavedObjects)!;
 
-export function SkyCollection({ children }: { children: ReactNode }) {
+export function SkyCollection({ children, photo }: { children: ReactNode; photo:ReactNode }) {
   const [ids, setIds] = useState(readCollection);
   const [temporary, setTemporary] = useState(false);
   useEffect(() => {
@@ -39,14 +39,14 @@ export function SkyCollection({ children }: { children: ReactNode }) {
       setTemporary(false);
     } catch { setTemporary(true); }
   };
-  return <SavedObjects.Provider value={{ ids, temporary, toggle }}>{children}</SavedObjects.Provider>;
+  return <SavedObjects.Provider value={{ ids, temporary, toggle, photo }}>{children}</SavedObjects.Provider>;
 }
 
 export function ObjectHeading({ id, children, onClose, closeLabel }: {
   id: string; children: ReactNode; onClose: () => void; closeLabel: string;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const { ids, toggle } = useSkyCollection();
+  const { ids, toggle, photo } = useSkyCollection();
   const en = useObservationLanguage().language === 'en';
   const saved = ids.has(id);
   const label = saved ? (en ? 'Remove from favourites' : '取消收藏') : (en ? 'Add to favourites' : '收藏天体');
@@ -61,9 +61,10 @@ export function ObjectHeading({ id, children, onClose, closeLabel }: {
     </button>
     <div className="star-detail-heading">
       <div>{children}</div>
+      {photo}
       <button className="save-object" type="button" onClick={() => toggle(id)}
         aria-pressed={saved} aria-label={label} title={label}><FlightIcon name="star" size={21}/></button>
-      <button type="button" onClick={onClose} aria-label={closeLabel}>×</button>
+      <button type="button" onClick={onClose} aria-label={closeLabel}><FlightIcon name="close" size={18}/></button>
     </div>
   </>;
 }

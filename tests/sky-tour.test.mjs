@@ -31,3 +31,16 @@ test('the tour widens its horizontal field on landscape displays and handles the
   assert.equal(inside.horizontalFieldOfViewDegrees, 120);
   assert.ok(Object.values(inside).every(Number.isFinite));
 });
+
+test('the Whirlpool companion is clear of the tour caption and bottom vignette', () => {
+  const i = tourStops.findIndex(stop => stop.id === 'm51');
+  const eye = { x: -8277, y: 0, z: 0 };
+  for (const [width, height] of [[390, 844], [1440, 900], [844, 390]]) {
+    const view = stationCamera(i, eye, width / height);
+    const [image] = projectDeepSkyImageSources([tourStops[i].image], eye, view, width, height);
+    // NGC 5195 is near (80%, 38%) in the source photo. The two axes below are half extents.
+    const y = image.canvasY + .6 * image.imageRightCanvasY - .24 * image.imageDownCanvasY;
+    assert.ok(y < height * .78, 'companion should be above the lower overlay');
+    assert.ok(y > height / 2 + .18 * Math.min(width, height), 'retain detail in the pair');
+  }
+});

@@ -1,3 +1,4 @@
+import { diffuseFraction } from './stellar-luminosity.ts';
 import { lensedBackgroundDirection, type LensView } from '../physics/gravitational-lensing.ts';
 import type { Vector3 } from "../physics/vector.ts";
 import type { ObservationMode, ViewCamera } from "./contracts.ts";
@@ -5,7 +6,11 @@ import { createCameraBasis } from "./projection.ts";
 
 const SOLAR_RADIUS_PARSEC = 8_277;
 export const BAR_ANGLE_RADIANS = (27 * Math.PI) / 180;
-const VISUAL_EXTINCTION_PER_PARSEC_AT_SOLAR_MIDPLANE = 0.00072;
+export const VISUAL_EXTINCTION_PER_PARSEC_AT_SOLAR_MIDPLANE = 0.00072;
+// The central channel of the simulated near-IR composite. A dust-only
+// comparison using visual luminosities, not calibrated J/H/K photometry.
+export const INFRARED_EXTINCTION_RATIO = 0.26;
+export const extinctionRatio = (mode: ObservationMode) => mode === 'near-infrared' ? INFRARED_EXTINCTION_RATIO : 1;
 export const RAY_LENGTH_PARSEC = 32_000;
 export const RADIANCE_SEGMENTS = 96;
 export const NUCLEAR_RADIANCE_SEGMENTS = 48;
@@ -210,6 +215,7 @@ export function integrateGalaxyRadiance(
   unitDirection: Vector3,
   observationMode: ObservationMode = "dark-adapted",
   sampleField: GalacticFieldSampler = sampleGalacticStellarAndDustField,
+  light: 'total' | 'diffuse' = 'total',
 ): GalaxyRadianceResult {
   let previousDistanceParsec = 0;
   let opticalDepthRed = 0;
@@ -266,25 +272,28 @@ export function integrateGalaxyRadiance(
       continue;
     }
     const field = sampleField(position);
-    const warmEmission = field.barBulgeEmissivity + field.nuclearEmissivity;
+    const diffuse = light === 'diffuse' ? diffuseFraction(distanceMidpointParsec) : 1;
+    const thin = field.thinDiscEmissivity * diffuse;
+    const thick = field.thickDiscEmissivity * diffuse;
+    const warmEmission = field.barBulgeEmissivity * diffuse + field.nuclearEmissivity;
     // Young thin-disc light is bluer, the thick disc is warmer and the old
     // bar/bulge population is ivory rather than a uniform brown wash.
     const emissionRed =
-      field.thinDiscEmissivity * 0.82 +
-      field.thickDiscEmissivity * 1.12 +
+      thin * 0.82 +
+      thick * 1.12 +
       warmEmission * 1.14;
     const emissionGreen =
-      field.thinDiscEmissivity * 0.98 +
-      field.thickDiscEmissivity * 0.96 +
+      thin * 0.98 +
+      thick * 0.96 +
       warmEmission * 0.98;
     const emissionBlue =
-      field.thinDiscEmissivity * 1.2 +
-      field.thickDiscEmissivity * 0.72 +
+      thin * 1.2 +
+      thick * 0.72 +
       warmEmission * 0.76;
     const visualOpticalDepthStep = field.dustRelativeDensity *
       VISUAL_EXTINCTION_PER_PARSEC_AT_SOLAR_MIDPLANE * stepParsec / 1.085736;
     const redStep = visualOpticalDepthStep * (observationMode === "near-infrared" ? 0.16 : 0.76);
-    const greenStep = visualOpticalDepthStep * (observationMode === "near-infrared" ? 0.26 : 1);
+    const greenStep = visualOpticalDepthStep * extinctionRatio(observationMode);
     const blueStep = visualOpticalDepthStep * (observationMode === "near-infrared" ? 0.43 : 1.32);
     radianceRed += emissionRed * Math.exp(-opticalDepthRed) * stepParsec * meanSegmentTransmission(redStep);
     radianceGreen += emissionGreen * Math.exp(-opticalDepthGreen) * stepParsec * meanSegmentTransmission(greenStep);
@@ -298,7 +307,7 @@ export function integrateGalaxyRadiance(
     red: radianceRed,
     green: radianceGreen,
     blue: radianceBlue,
-    visualExtinctionMagnitude: opticalDepthGreen * 1.085736 / (observationMode === "near-infrared" ? 0.26 : 1),
+    visualExtinctionMagnitude: opticalDepthGreen * 1.085736 / extinctionRatio(observationMode),
   };
 }
 
@@ -309,9 +318,9 @@ export function displayResponse(
 ) {
   const exposure =
     observationMode === "near-infrared"
-      ? 0.00007
+      ? 0.000043
       : observationMode === "camera"
-      ? 0.000052
+      ? 0.000047
       : observationMode === "dark-adapted"
         ? 0.000028
         : 0.000018;
@@ -323,19 +332,18 @@ export function displayResponse(
         : observationMode === "dark-adapted"
           ? 0.004
           : 0.003;
-  // A soft camera shoulder retains separation between bright dust-free
-  // sightlines. The other instruments keep their existing response curves.
+  // Both cameras retain highlight separation along less obscured rays.
   const camera = observationMode === 'camera';
   const channel = (value: number) => {
-    if (camera) {
+    if (camera || observationMode === 'near-infrared') {
       const signal = Math.max(0, value * exposure - blackPoint) / (1 - blackPoint);
       return 1 - 1 / Math.sqrt(1 + 2 * signal);
     }
     return clamp((1 - Math.exp(-value * exposure) - blackPoint) / (1 - blackPoint), 0, 1);
   };
-  let red = channel(radiance.red * (camera ? 0.92 : 1));
+  let red = channel(radiance.red * (camera ? 0.87 : 1));
   let green = channel(radiance.green);
-  let blue = channel(radiance.blue * (camera ? 1.32 : 1));
+  let blue = channel(radiance.blue * (camera ? 1.52 : 1));
   if (observationMode === "dark-adapted") {
     const luminance = 0.24 * red + 0.66 * green + 0.1 * blue;
     red = 0.08 * red + 0.92 * luminance;
@@ -350,18 +358,22 @@ export function displayResponse(
     // With no incident light, neither profile can contribute any new colour.
     const highlights = clamp((luminance - .52) / .22, 0, 1);
     const saturation = (colourGrade === 'immersive' ? .9 : .58) * (1 - highlights*highlights*(3-2*highlights));
-    const mid = clamp((luminance - .03) / .172, 0, 1);
-    const shoulder = clamp((luminance - .20) / .29, 0, 1);
-    const gain = .68 + .50 * mid*mid*(3-2*mid) - .18 * shoulder*shoulder*(3-2*shoulder);
+    const mid = clamp((luminance - .08) / .22, 0, 1);
+    const shoulder = clamp((luminance - .30) / .28, 0, 1);
+    const gain = .43 + .65 * mid*mid*(3-2*mid) - .08 * shoulder*shoulder*(3-2*shoulder);
     red = clamp(gain * (luminance + saturation * (red - luminance)), 0, 1);
     green = clamp(gain * (luminance + saturation * (green - luminance)), 0, 1);
     blue = clamp(gain * (luminance + saturation * (blue - luminance)), 0, 1);
   }
   if (observationMode === "near-infrared") {
-    const infraredLuminance = 0.5 * red + 0.34 * green + 0.16 * blue;
-    red = clamp(infraredLuminance * 1.16, 0, 1);
-    green = clamp(infraredLuminance * 0.68 + green * 0.2, 0, 1);
-    blue = clamp(infraredLuminance * 0.42 + blue * 0.18, 0, 1);
+    // Keep the three transmission channels distinct. A common toe damps
+    // diffuse low-signal light without turning every sightline orange.
+    const luma = 0.32 * red + 0.5 * green + 0.18 * blue;
+    const mid = clamp((luma - .12) / .44, 0, 1);
+    const gain = .3 + .7 * mid * mid * (3 - 2 * mid);
+    red = clamp(gain * (luma + .85*(red-luma)) * 1.04, 0, 1);
+    green = clamp(gain * (luma + .85*(green-luma)), 0, 1);
+    blue = clamp(gain * (luma + .85*(blue-luma)) * .92, 0, 1);
   }
   return { red, green, blue };
 }
@@ -432,7 +444,7 @@ export function renderGalaxyRadiancePixels(
             cameraY * basis.up.z) /
           directionLength,
       };
-      writePixel((y * width + x) * 4, integrateGalaxyRadiance(observerPositionParsec, direction, observationMode));
+      writePixel((y * width + x) * 4, integrateGalaxyRadiance(observerPositionParsec, direction, observationMode, sampleGalacticStellarAndDustField, 'diffuse'));
     }
   }
   return pixels;
@@ -444,7 +456,7 @@ export function renderGalaxyAllSkyRadiancePixels(
   width: number,
   height: number,
   colourGrade: GalaxyColourGrade = "observational",
-  rows?: { start: number; end: number; pixels: Uint8ClampedArray },
+  rows?: { start: number; end: number; pixels: Uint8ClampedArray; bands?: Float64Array },
   sampleField: GalacticFieldSampler = sampleGalacticStellarAndDustField,
 ): Uint8ClampedArray {
   const pixels = rows?.pixels ?? new Uint8ClampedArray(width * height * 4);
@@ -459,7 +471,14 @@ export function renderGalaxyAllSkyRadiancePixels(
         y: cosineLatitude * Math.sin(longitudeRadians),
         z: Math.sin(latitudeRadians),
       };
-      writePixel((y * width + x) * 4, integrateGalaxyRadiance(observerPositionParsec, direction, observationMode, sampleField));
+      const index = y * width + x;
+      const light = integrateGalaxyRadiance(observerPositionParsec, direction, observationMode, sampleField, 'diffuse');
+      if (rows?.bands) {
+        rows.bands[index*3] = light.red;
+        rows.bands[index*3+1] = light.green;
+        rows.bands[index*3+2] = light.blue;
+      }
+      writePixel(index*4, light);
     }
   }
   return pixels;

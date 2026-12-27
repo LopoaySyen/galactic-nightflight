@@ -26,7 +26,7 @@ export function stationCamera(index: number, eye: Vector3, aspect: number) {
   const distance = Math.hypot(direction.x, direction.y, direction.z);
   const diameter = Math.max(image.majorPhysicalDiameterParsec, image.minorPhysicalDiameterParsec);
   // The fading photo edges can extend just beyond the narrow edge of the frame.
-  const framing: Record<string, number> = { helix: .54, m31: .59, 'molten-ring': .78 };
+  const framing: Record<string, number> = { helix: .54, m31: .59, m51: 1.44, 'molten-ring': .78 };
   const span = diameter * (framing[tourStops[index].id] ?? 1) * Math.max(1, aspect * .82);
   const degrees = 360 / Math.PI * Math.atan2(span, 2 * distance);
   const view = { azimuthDegrees: 0, elevationDegrees: 0, horizontalFieldOfViewDegrees: Math.max(.03, Math.min(120, degrees)) };

@@ -8,14 +8,14 @@ export const atSolarOrigin = (p: Vector3) => p.x === SOLAR_ORIGIN.x && p.y === 0
 
 // The same interleaved layout is used on disk, in the worker and in WebGL.
 // Positions are relative to a double precision origin, never absolute float32.
-export function writeStarVertex(data: Float32Array, i: number, id: string, p: Vector3,
+export function writeStarVertex(data: Float32Array, i: number, id: string | number, p: Vector3,
   origin: Vector3, v: Vector3 | undefined, magnitude: number, rgb: readonly [number,number,number]) {
   const j = STAR_STRIDE * i;
   data[j] = p.x - origin.x; data[j+1] = p.y - origin.y; data[j+2] = p.z - origin.z;
   data[j+3] = v?.x ?? 0; data[j+4] = v?.y ?? 0; data[j+5] = v?.z ?? 0;
   data[j+6] = magnitude;
   data[j+7] = rgb[0]; data[j+8] = rgb[1]; data[j+9] = rgb[2];
-  data[j+10] = starScintillationPhase(id, i);
+  data[j+10] = typeof id === 'number' ? id : starScintillationPhase(id, i);
 }
 
 export function packStarVertices(sources: readonly PreparedGalaxyPointSource[], origin: Vector3) {
@@ -37,9 +37,10 @@ export function unpackStellarField(data: Float32Array, origin: Vector3, time: nu
     if (accepts && !accepts(j)) continue;
     const x=data[j], y=data[j+1], z=data[j+2];
     const d=Math.hypot(x,y,z);
+    const row=gaiaRows?.[j/STAR_STRIDE];
     sources.push({
-      id:gaiaRows?'gaia-dr3-bright-'+gaiaRows[j/STAR_STRIDE]:'tracer-'+(j/STAR_STRIDE),
-      role:gaiaRows?'observed-bright-star':'model-population-tracer', distanceParsec:d,
+      id:row?'gaia-dr3-bright-'+row:'tracer-'+(j/STAR_STRIDE),
+      role:row?'observed-bright-star':'model-population-tracer', distanceParsec:d,
       emitterPositionParsec:{x:x+origin.x, y:y+origin.y, z:z+origin.z},
       skyDirection:{x:x/d,y:y/d,z:z/d},
       velocityKilometresPerSecond:{x:data[j+3],y:data[j+4],z:data[j+5]},

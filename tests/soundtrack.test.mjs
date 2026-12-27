@@ -1,23 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
-import { soundtracks, SoundtrackSequence, soundtrackZone, DEFAULT_MUSIC_VOLUME, randomSilenceSeconds, MIN_SILENCE_SECONDS, MAX_SILENCE_SECONDS } from '../lib/audio/soundtrack-selection.ts';
+import { featuredScores, soundtracks, SoundtrackSequence, soundtrackZone, DEFAULT_MUSIC_VOLUME, randomSilenceSeconds, MIN_SILENCE_SECONDS, MAX_SILENCE_SECONDS } from '../lib/audio/soundtrack-selection.ts';
 import { SoundtrackPlayer } from '../lib/audio/soundtrack-player.ts';
 
 const solar = { x: -8277, y: 0, z: 0 };
 const core = { x: -1000, y: 0, z: 300 };
 
-test('the complete piano collection, opening theme and interlude are local and distinct', () => {
-  assert.equal(soundtracks.length, 15);
+test('the piano collection and all four regional scores are local and distinct', () => {
+  assert.equal(soundtracks.length, 17);
   assert.equal(new Set(soundtracks.map(track => track.id)).size, soundtracks.length);
   for (const zone of ['core', 'disc', 'solar', 'outer']) assert.ok(soundtracks.filter(t => t.zone === zone).length >= 3);
   for (const track of soundtracks) {
     if(track.id === '15-drift') assert.equal(track.durationSeconds, 72);
+    else if (track.id === '16-inner-adagio') assert.equal(track.durationSeconds, 96);
     else assert.ok(track.durationSeconds > 120);
     const file = new URL('../public' + track.src, import.meta.url);
     assert.equal(statSync(file).size,track.byteLength);
     assert.ok(track.byteLength > 2_000_000);
     assert.equal(readFileSync(file).subarray(0, 3).toString(), 'ID3');
+  }
+});
+
+test('the theme stays in place and the second shortcut follows the local score', () => {
+  for (const [zone, id] of Object.entries({ solar: '15-drift', outer: '15-drift', core: '16-inner-adagio', disc: '17-across-the-arms' })) {
+    const [theme, regional] = featuredScores(zone);
+    assert.equal(theme.id, '14-first-light');
+    assert.equal(regional.id, id);
+    assert.equal(regional.zone, zone === 'solar' ? 'outer' : zone);
   }
 });
 
@@ -366,5 +376,30 @@ test('switching songs cancels a pending local buffer and a failed seek keeps the
   assert.equal(signal.aborted,true);
   assert.equal(h.player.state.error,false);
   assert.equal(h.player.state.status,'paused');
+  h.player.dispose();
+});
+
+test('a direct arrival starts the local theme without briefly playing the solar theme', async () => {
+  for (const [position, id] of [[solar,'14-first-light'],[core,'16-inner-adagio'],[{x:-6200,y:0,z:0},'17-across-the-arms'],[{x:-17000,y:0,z:0},'15-drift']]) {
+    const h=harness();
+    h.player.updatePosition(position);
+    h.player.startAutomatically(); await settle();
+    assert.equal(h.player.state.track.id,id);
+    assert.equal(h.audios.length,1);
+    assert.equal(h.player.state.zone,h.player.state.track.zone);
+    h.player.dispose();
+  }
+});
+
+test('a pause during the region delay keeps the arrival but cancels the crossfade', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const h=harness(); await h.player.play();
+  h.player.updatePosition(core); t.mock.timers.tick(400); h.player.pause();
+  t.mock.timers.tick(4000);await settle();
+  assert.equal(h.player.state.zone,'core');
+  assert.equal(h.player.state.status,'paused');
+  assert.equal(h.audios.length,1);
+  await h.player.next();
+  assert.equal(h.player.state.track.zone,'core');
   h.player.dispose();
 });

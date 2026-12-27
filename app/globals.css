@@ -357,39 +357,6 @@ a {
   line-height: 1.25;
 }
 
-.physics-state-card {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 12px;
-  padding: 14px;
-  border: 1px solid rgba(225, 135, 125, 0.36);
-  background: rgba(225, 135, 125, 0.055);
-}
-
-.physics-state-card > i {
-  width: 8px;
-  height: 8px;
-  margin-top: 4px;
-  border-radius: 50%;
-  background: var(--red);
-  box-shadow: 0 0 10px rgba(225, 135, 125, 0.6);
-}
-
-.physics-state-card.is-prediction {
-  border-color: rgba(131, 200, 165, 0.38);
-  background: rgba(131, 200, 165, 0.06);
-}
-
-.physics-state-card.is-prediction > i {
-  background: var(--green);
-  box-shadow: 0 0 10px rgba(131, 200, 165, 0.62);
-}
-
-.physics-state-card strong {
-  font-size: 11px;
-}
-
-.physics-state-card p,
 .model-details p {
   margin: 6px 0 0;
   color: var(--muted);
@@ -595,9 +562,8 @@ canvas:focus-visible {
 .observation-modes button { min-height: 38px; border-radius: 7px; padding: 6px 10px; }
 .atmosphere-cards { gap: 7px; }
 .atmosphere-cards button { border-radius: 9px; }
-.physics-state-card { border-radius: 10px; }
-.physics-state-card strong, .data-layer-list strong { font-size: 14px; }
-.physics-state-card p, .model-details p, .data-layer-list small, .compact-blockers li { font-size: 13px; line-height: 1.8; }
+.data-layer-list strong { font-size: 14px; }
+.model-details p, .data-layer-list small, .compact-blockers li { font-size: 13px; line-height: 1.8; }
 .physics-readout > div { font-size: 13px; line-height: 1.7; }
 .model-details { border-radius: 10px; }
 .model-details summary { font-size: 14px; }

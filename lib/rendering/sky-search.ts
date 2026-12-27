@@ -6,6 +6,12 @@ import {compactObjects} from './compact-object-catalog.ts';
 export interface SkySearchEntry {id:string;kind:'star'|'deep-sky'|'compact';title:string;subtitle:string;titleEn?:string;subtitleEn?:string;terms:string[];priority:number}
 const normalize=(value:string)=>value.normalize('NFKC').toLocaleLowerCase('en').replace(/[\s\-_·]+/g,'');
 
+// A short row number is a shortcut only. Never interpret a Gaia DR3
+// designation as an anonymous row number in the bundled bright sample.
+export function gaiaSampleShortcut(query:string) {
+  return /^(?:gaia|盖亚)#?([1-9]\d{0,4})$/.exec(normalize(query))?.[1];
+}
+
 function gaiaEntry(localSample:string, magnitude:number):SkySearchEntry {
   return {id:'gaia-dr3-bright-'+localSample,kind:'star',title:`盖亚样本 ${localSample}`,titleEn:`Gaia sample ${localSample}`,
         subtitle:'实测恒星 · 本地样本序号',subtitleEn:'Local sample identifier',
@@ -69,6 +75,13 @@ export function savedSkyObjects(index: readonly SkySearchEntry[], ids: ReadonlyS
 
 export function searchSkyObjects(index:readonly SkySearchEntry[],query:string,limit=12,gaia?:Float32Array):SkySearchEntry[]{
   if (limit <= 0) return [];
+  const shortcut=gaiaSampleShortcut(query);
+  if (shortcut) {
+    const local=index.find(entry=>entry.id==='gaia-dr3-bright-'+shortcut);
+    if (local) return [local];
+    const magnitude=gaia?.[Number(shortcut)-1];
+    if (magnitude!==undefined && Number.isFinite(magnitude)) return [gaiaEntry(shortcut,magnitude)];
+  }
   const needle=normalize(query);
   type Match = {entry:SkySearchEntry;rank:number};
   const matches: Match[]=[];

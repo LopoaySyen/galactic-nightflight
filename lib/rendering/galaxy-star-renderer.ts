@@ -1,9 +1,10 @@
 import { lensedPointImages, type LensView } from '../physics/gravitational-lensing.ts';
+import {solarSurveyWeight} from './solar-star.ts';
 import { apparentMagnitude } from "../physics/photometry.ts";
 import { pointSourcePositionAtTime } from "../physics/kinematics.ts";
 import type { Vector3 } from "../physics/vector.ts";
-import type { PointSourceSample, ProjectedPointSource, ViewCamera } from "./contracts.ts";
-import { integrateVisualExtinctionMagnitude } from "./galaxy-radiance.ts";
+import type { ObservationMode, PointSourceSample, ProjectedPointSource, ViewCamera } from "./contracts.ts";
+import { extinctionRatio, integrateVisualExtinctionMagnitude } from "./galaxy-radiance.ts";
 import { createCameraBasis } from "./projection.ts";
 import { benchmarkLinearRgbFromTemperature } from "./spectrum.ts";
 
@@ -50,10 +51,11 @@ export function visitGalaxyPoints(
   preliminaryLimit: number,
   finalLimit: number,
   visit: PointVisitor,
+  mode: ObservationMode = "camera",
 ) {
-  const solarSeparation = Math.hypot(observer.x + 8277, observer.y, observer.z);
-  const blend = clamp((solarSeparation - 100) / 900, 0, 1);
-  const localWeight = 1 - blend ** 2 * (3 - 2 * blend);
+  const ratio = extinctionRatio(mode);
+  const atOrigin = time===0 && observer.x===-8277 && observer.y===0 && observer.z===0;
+  const localWeight = solarSurveyWeight(observer,time);
   const localDimming = localWeight > 0 ? -2.5 * Math.log10(localWeight) : Infinity;
   for (const emitter of emitters) {
     if (emitter.solarNeighbourhoodOnly && localWeight <= 0) continue;
@@ -63,15 +65,18 @@ export function visitGalaxyPoints(
     const absolute = emitter.absoluteVisualMagnitude + (emitter.solarNeighbourhoodOnly ? localDimming : 0);
     const uncorrected = apparentMagnitude(absolute, distance, 0);
     const measured = emitter.role === "observed-bright-star";
-    const atReference = measured && solarSeparation===0 && time===0;
+    const atReference = measured && atOrigin;
     // Catalogue light has already crossed the reference column. A less
     // dusty path can brighten a real star enough to cross the cut.
-    const reference = measured && !atReference ? currentReferenceExtinction(emitter) : 0;
+    const reference = measured && (!atReference || ratio !== 1) ? currentReferenceExtinction(emitter) : 0;
     if (uncorrected - reference > preliminaryLimit) continue;
     const budget = finalLimit - uncorrected + reference;
     if (budget < 0) continue;
-    const extinction = atReference ? 0 : integrateVisualExtinctionMagnitude(observer, position,
-      distance < 800 ? 8 : distance < 4_000 ? 12 : 18, budget + 0.01) - reference;
+    // The measured reference is always optical. Apply the selected
+    // transmission only to the new ray, including at the solar origin.
+    const column = atReference ? reference : integrateVisualExtinctionMagnitude(observer, position,
+      distance < 800 ? 8 : distance < 4_000 ? 12 : 18, (budget + 0.01) / ratio);
+    const extinction = ratio * column - reference;
     const apparent = uncorrected + extinction;
     if (apparent > finalLimit) continue;
     const rgb = benchmarkLinearRgbFromTemperature(emitter.effectiveTemperatureKelvin);
@@ -89,6 +94,7 @@ export function prepareGalaxyPointSources(
   observer: Vector3,
   preliminaryMagnitudeLimit = 13.8,
   simulationTimeYears = 0,
+  mode: ObservationMode = "camera",
 ): PreparedGalaxyPointSource[] {
   const preparedSources: PreparedGalaxyPointSource[] = [];
   visitGalaxyPoints(emitters, observer, simulationTimeYears, preliminaryMagnitudeLimit, Infinity,
@@ -112,7 +118,7 @@ export function prepareGalaxyPointSources(
           z:(position.z-observer.z)*inverse,
         },
       });
-    });
+    }, mode);
   return preparedSources;
 }
 

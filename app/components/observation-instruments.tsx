@@ -10,26 +10,65 @@ export function InstrumentRange({min, max, value, ...props}: ComponentProps<'inp
   return <input {...props} min={min} max={max} value={value} style={style} type="range"/>;
 }
 
+export function CopyViewButton({link}: {link:()=>string}) {
+  const {language}=useObservationLanguage();
+  const en=language==='en';
+  const [copied,setCopied]=useState(false);
+  const [manual,setManual]=useState('');
+  const input=useRef<HTMLInputElement>(null);
+  useEffect(()=>{
+    if (!copied) return;
+    const timer=setTimeout(()=>setCopied(false),2500);
+    return ()=>clearTimeout(timer);
+  },[copied]);
+  useEffect(()=>{if(manual)input.current?.select();},[manual]);
+  async function copy() {
+    const url=link();
+    try {
+      await navigator.clipboard.writeText(url);
+      setManual('');setCopied(true);
+    } catch {
+      setCopied(false);setManual(url);
+      input.current?.select();
+    }
+  }
+  return <div className="view-link">
+    <button type="button" onClick={copy}>
+      <FlightIcon name={copied?'check':'link'} size={16}/>
+      <span aria-live="polite">{copied?(en?'Link copied':'链接已复制'):(en?'Copy view link':'复制视角链接')}</span>
+    </button>
+    {manual && <label>{en?'Copy this view link':'请手动复制视角链接'}
+      <input ref={input} readOnly value={manual} onClick={event=>event.currentTarget.select()}/>
+    </label>}
+  </div>;
+}
+
 function signedDegrees(angle: number, precision=0) {
   const value = ((angle + 540) % 360) - 180;
   return (value<0?'−':'')+Math.abs(value).toFixed(precision);
 }
 
-/** A scrolling Galactic azimuth indicator. The ticks describe the instrument,
- * independent of camera zoom and of the local planet's north. */
-export const AzimuthScale = memo(function AzimuthScale({ azimuth }: { azimuth: number }) {
+/** Galactic longitude increases to the left. On Earth a compass instead
+ * increases to the right, from north through east. */
+export const AzimuthScale = memo(function AzimuthScale({ azimuth, compass }: { azimuth: number; compass: boolean }) {
   const { language } = useObservationLanguage();
+  const en = language==='en';
+  const label = compass ? (en?'Azimuth':'方位角') : (en?'Gal. lon.':'银经');
+  const tick = (angle:number, precision=0) => compass
+    ? ((Math.round((angle+360)*10**precision)/10**precision)%360).toFixed(precision)
+    : signedDegrees(angle,precision);
   const center = Math.floor(azimuth / 2) * 2;
-  return <div className="azimuth-scale" aria-label={language==='en' ? 'Galactic azimuth' : '银河方位角'}>
-    <output>{signedDegrees(azimuth,1)}°</output>
+  return <div className="azimuth-scale" aria-label={label}>
+    <output><small>{label}</small>{tick(azimuth,1)}°</output>
     <svg viewBox="0 0 400 37" width="400" height="37" aria-hidden="true">
       {Array.from({length:43},(_,i)=>{
         const degree = center+(i-21)*2;
-        const x=200+(degree-azimuth)*5;
+        const x=200+(degree-azimuth)*(compass?5:-5);
         const numbered = degree%10===0;
+        const cardinal = compass && degree%90===0 ? (en?'NESW':'北东南西')[(degree/90+4)%4] : null;
         return <g key={degree} transform={'translate('+x+',0)'}>
           <line y1="2" y2={numbered ? 12 : 7} stroke="currentColor" opacity={numbered ? '.86' : '.54'}/>
-          {numbered && <text textAnchor="middle" y="28" fill="currentColor">{signedDegrees(degree)}°</text>}
+          {numbered && <text textAnchor="middle" y="28" fill="currentColor">{cardinal ?? tick(degree)+'°'}</text>}
         </g>;
       })}
     </svg>

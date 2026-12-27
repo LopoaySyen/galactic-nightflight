@@ -3,7 +3,7 @@ import test from 'node:test';
 import {earthObservation,earthSolarNoon,AU_PER_PARSEC} from '../lib/rendering/earth-observer.ts';
 import {directionToSun} from '../lib/rendering/solar-star.ts';
 import {dotProduct} from '../lib/physics/vector.ts';
-import {galacticToFrame} from '../lib/rendering/local-frame.ts';
+import {galacticToFrame,horizonCoordinates} from '../lib/rendering/local-frame.ts';
 import {resolveQuickView,turnInLocalFrame} from '../lib/rendering/quick-view.ts';
 import {createCameraBasis, projectDirectionPerspective} from '../lib/rendering/projection.ts';
 import {projectPlanetTerrainPixels} from '../lib/rendering/terrain-projection.ts';
@@ -65,4 +65,19 @@ test('ground tracking keeps altitude and bearing as the Earth turns, without cha
   const panned=turnInLocalFrame(start,morning.frame,32,0);
   assert.ok(Math.abs(local(panned,morning).z-v.z)<1e-12);
   assert.ok(local(turnInLocalFrame(start,morning.frame,0,8),morning).z>v.z);
+});
+
+test('facing north, east is on the right and increasing compass bearings agree with the image',()=>{
+  const {frame}=earthObservation({...settings,latitudeDegrees:39.9,longitudeDegrees:116.4});
+  const north=frame.xAxis;
+  const facing={...resolveQuickView(north,camera,frame.zenith,true).camera,upDirection:frame.zenith};
+  for(const sign of [-1,1]){
+    const direction=Object.fromEntries(['x','y','z'].map(k=>[k,north[k]-sign*.2*frame.yAxis[k]]));
+    const {canvasX}=projectDirectionPerspective(direction,facing,1000,600);
+    const angle=horizonCoordinates(direction,frame);
+    assert.ok((canvasX-500)*sign>0);
+    assert.ok(Math.abs(angle.altitudeDegrees)<1e-6);
+    const bearing=(360+sign*Math.atan(.2)*180/Math.PI)%360;
+    assert.ok(Math.abs(angle.azimuthDegrees-bearing)<1e-6);
+  }
 });

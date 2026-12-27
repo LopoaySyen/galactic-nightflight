@@ -129,7 +129,8 @@ export function applyAtmosphereToViewPixels(
           : nearInfrared
             ? 0.07
             : 0.18;
-      const opticalMagnitude = verticalExtinction * airMass;
+      // Apply linear-light transmission to a display-encoded sky.
+      const opticalMagnitude = verticalExtinction * airMass / 2.2;
       const redFactor = nearInfrared ? 0.32 : 0.72;
       const greenFactor = nearInfrared ? 0.5 : 1;
       const blueFactor = nearInfrared ? 0.78 : 1.55;

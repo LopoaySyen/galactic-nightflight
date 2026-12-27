@@ -2,24 +2,24 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
-import { decodeSolarBands, solarRadianceAt, SOLAR_WIDTH, SOLAR_HEIGHT } from '../lib/rendering/solar-radiance.ts';
+import { SOLAR_BANDS_PATH, decodeSolarBands, solarRadianceAt, SOLAR_WIDTH, SOLAR_HEIGHT } from '../lib/rendering/solar-radiance.ts';
 import { SOLAR_ORIGIN, packStarVertices, atSolarOrigin } from '../lib/rendering/stellar-buffer.ts';
 import { displayResponse, integrateGalaxyRadiance } from '../lib/rendering/galaxy-radiance.ts';
 import { prepareGalaxyPointSources } from '../lib/rendering/galaxy-star-renderer.ts';
 import { StellarEngine } from '../lib/rendering/stellar-engine.ts';
 import { applyAtmosphereToViewPixels } from '../lib/rendering/planet-atmosphere.ts';
 
-async function asset(name) {
-  const bytes = gunzipSync(await readFile(new URL('../public/data/solar-'+name+'-v1.bin.gz',import.meta.url)));
+async function asset(path) {
+  const bytes = gunzipSync(await readFile(new URL('../public'+path,import.meta.url)));
   return bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
 }
 
-test('optical atlas preserves absolute three-band radiance at poles, disc, seam and bulge', async () => {
-  const bands=decodeSolarBands(await asset('radiance'));
+test('optical atlas preserves diffuse three-band radiance at poles, disc, seam and bulge', async () => {
+  const bands=decodeSolarBands(await asset(SOLAR_BANDS_PATH));
   for (const y of [0,150,447,502,511,512,549,707,SOLAR_HEIGHT-1]) {
     for (const x of [0,1,403,997,1023,1024,1025,1180,1600,SOLAR_WIDTH-1]) {
       const theta = 2*Math.PI*((x+.5)/SOLAR_WIDTH-.5), phi = Math.PI*(.5-(y+.5)/SOLAR_HEIGHT);
-      const live = integrateGalaxyRadiance(SOLAR_ORIGIN,{x:Math.cos(phi)*Math.cos(theta), y:Math.cos(phi)*Math.sin(theta), z:Math.sin(phi)},'camera');
+      const live = integrateGalaxyRadiance(SOLAR_ORIGIN,{x:Math.cos(phi)*Math.cos(theta), y:Math.cos(phi)*Math.sin(theta), z:Math.sin(phi)},'camera',undefined,'diffuse');
       const saved = solarRadianceAt(bands,y*SOLAR_WIDTH+x);
       for (const band of ['red','green','blue']) {
         assert.ok(Math.abs(saved[band]-live[band])/(1+live[band])<.00015,[x,y,band].join(','));
@@ -34,7 +34,7 @@ test('packed epoch stars reproduce all visible model sources including one magni
   const live = prepareGalaxyPointSources(modelPopulationEmitters,SOLAR_ORIGIN,13.4,0)
     .filter(star=>star.apparentVisualMagnitude<=13.4);
   assert.ok(live.length>9000);
-  const packed = new Float32Array(await asset('tracers'));
+  const packed = new Float32Array(await asset('/data/solar-tracers-v1.bin.gz'));
   assert.deepEqual(packed,packStarVertices(live,SOLAR_ORIGIN));
 
   // Node workers have no HTTP assets. This also checks the dynamic fallback
@@ -47,7 +47,9 @@ test('packed epoch stars reproduce all visible model sources including one magni
   const full=prepareGalaxyPointSources(modelPopulationEmitters,position,13.4,timeYears)
     .filter(star=>star.apparentVisualMagnitude<=13.4);
   const moved=await engine.prepare({...request,id:2,position,timeYears});
-  assert.deepEqual(moved.vertices,packStarVertices(full,position));
+  const distant=packStarVertices(full,position);
+  assert.deepEqual(moved.vertices.subarray(-distant.length),distant);
+  assert.ok(moved.vertices.length>distant.length, 'resolved foreground is stored separately from the global tracers');
 });
 
 test('camera enhancement adds no pedestal or ambient blue light and keeps midtone luminance', () => {

@@ -5,12 +5,12 @@ import { gzipSync } from 'node:zlib';
 import { integrateGalaxyRadiance } from '../lib/rendering/galaxy-radiance.ts';
 import { prepareGalaxyPointSources } from '../lib/rendering/galaxy-star-renderer.ts';
 import { SOLAR_ORIGIN, packStarVertices } from '../lib/rendering/stellar-buffer.ts';
-import { SOLAR_WIDTH, SOLAR_HEIGHT, writeSolarRow } from '../lib/rendering/solar-radiance.ts';
+import { SOLAR_BANDS_PATH, SOLAR_WIDTH, SOLAR_HEIGHT, writeSolarRow } from '../lib/rendering/solar-radiance.ts';
 
-async function save(name, data) {
+async function save(path, data) {
   const encoded = gzipSync(new Uint8Array(data.buffer), {level: 9});
-  await writeFile(new URL('../public/data/'+name+'-v1.bin.gz',import.meta.url), encoded);
-  console.log(name, data.byteLength, 'bytes, gzip',encoded.byteLength);
+  await writeFile(new URL('../public'+path,import.meta.url), encoded);
+  console.log(path, data.byteLength, 'bytes, gzip',encoded.byteLength);
 }
 
 if(!process.argv.includes('--bands-only')){
@@ -19,7 +19,7 @@ if(!process.argv.includes('--bands-only')){
   // during the hand-off to the live model when playback begins.
   const visible = prepareGalaxyPointSources(modelPopulationEmitters,SOLAR_ORIGIN,16.5,0)
     .filter(star=>star.apparentVisualMagnitude<=13.4);
-  await save('solar-tracers',packStarVertices(visible,SOLAR_ORIGIN));
+  await save('/data/solar-tracers-v1.bin.gz',packStarVertices(visible,SOLAR_ORIGIN));
 }
 if (!process.argv.includes('--points-only')) {
   const bands=new Uint16Array(SOLAR_WIDTH*SOLAR_HEIGHT*3);
@@ -27,8 +27,8 @@ if (!process.argv.includes('--points-only')) {
   const xs=azimuth.map(Math.cos), ys=azimuth.map(Math.sin);
   for(let y=0;y<SOLAR_HEIGHT;y++){
     const lat=Math.PI*(.5-(y+.5)/SOLAR_HEIGHT),cos=Math.cos(lat),z=Math.sin(lat);
-    writeSolarRow(bands,y,x=>integrateGalaxyRadiance(SOLAR_ORIGIN, {x:cos*xs[x],y:cos*ys[x],z},'camera'));
+    writeSolarRow(bands,y,x=>integrateGalaxyRadiance(SOLAR_ORIGIN, {x:cos*xs[x],y:cos*ys[x],z},'camera',undefined,'diffuse'));
     if((y+1)%128===0)console.log('Rays', y+1,'/',SOLAR_HEIGHT);
   }
-  await save('solar-radiance',bands);
+  await save(SOLAR_BANDS_PATH,bands);
 }

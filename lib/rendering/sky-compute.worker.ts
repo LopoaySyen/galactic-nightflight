@@ -1,12 +1,12 @@
 import type { PointSourceSample, ObservationMode } from "./contracts.ts";
 import type { Vector3 } from "../physics/vector.ts";
-import { renderGalaxyAllSkyRadiancePixels, sampleGalacticDustDensity, type GalaxyColourGrade, type GalacticFieldSampler } from "./galaxy-radiance.ts";
+import { galaxyPixelWriter, renderGalaxyAllSkyRadiancePixels, sampleGalacticDustDensity, type GalaxyColourGrade, type GalacticFieldSampler } from "./galaxy-radiance.ts";
 import { createGalacticFieldCache, type GalacticFieldCache } from "./galaxy-field-cache.ts";
 import type { PreparedGalaxyPointSource } from "./galaxy-star-renderer.ts";
 import type { PreparedExtragalacticSource } from "./extragalactic-catalog.ts";
 import { StellarEngine } from './stellar-engine.ts';
 import { atSolarOrigin } from './stellar-buffer.ts';
-import { decodeSolarBands, renderSolarPixels, SOLAR_WIDTH, SOLAR_HEIGHT } from './solar-radiance.ts';
+import { SOLAR_BANDS_PATH, decodeSolarBands, renderSolarPixels, SOLAR_WIDTH, SOLAR_HEIGHT } from './solar-radiance.ts';
 import { loadSkyBinary } from './sky-assets.ts';
 
 export interface SkyComputeRequest {
@@ -19,6 +19,7 @@ export interface SkyComputeRequest {
   catalogueVersion: number;
   layer?: "points" | "radiance";
   moving?: boolean;
+  scrubbing?: boolean;
   coarsePixels?: Uint8ClampedArray;
 }
 export interface SkyComputeResult {
@@ -37,7 +38,10 @@ export interface SkyPointResult {
   position: Vector3;
   timeYears: number;
   vertices: Float32Array<ArrayBuffer>;
-  /** One-based Gaia row per vertex in the catalogue-only layer. */
+  includeModel: boolean;
+  infrared: boolean;
+  partial?: boolean;
+  /** One-based Gaia rows for the leading measured vertices. */
   gaiaRows?: Uint32Array<ArrayBuffer>;
   sources: PreparedGalaxyPointSource[];
   galaxies: PreparedExtragalacticSource[];
@@ -52,6 +56,17 @@ let radiancePosition:Vector3 | null = null;
 let cachedWidth=0;
 let coarsePixels:Uint8ClampedArray|undefined;
 let fieldCache:GalacticFieldCache|null=null;
+// All visible modes integrate identical physical bands. Keep one completed
+// solution at full precision so changing instrument response is just a pass
+// over the pixels. The infrared absorption law needs its own integration.
+let visibleLight:{position:Vector3; width:number; bands:Float64Array; coarse?:Float64Array}|undefined;
+function recolour(bands:Float64Array,mode:ObservationMode,grade:GalaxyColourGrade) {
+  const pixels=new Uint8ClampedArray(bands.length/3*4);
+  const write=galaxyPixelWriter(pixels,mode,grade);
+  for(let i=0,j=0;i<bands.length;i+=3,j+=4)write(j,{red:bands[i],green:bands[i+1],blue:bands[i+2]});
+  return pixels;
+}
+
 // Whole refined views complement the reusable volume. Revisiting a stop is free.
 const recentFrames=new Map<string,SkyComputeResult>();
 const frameKey=(request:SkyComputeRequest)=>[request.position.x,request.position.y,request.position.z,request.mode,request.grade].join("|");
@@ -66,7 +81,7 @@ let radianceGeneration = 0;
 self.onmessage = (event: MessageEvent<{ catalogue: PointSourceSample[]; includeModel?: boolean } | {fieldData:Uint8Array} | {gaiaData:ArrayBuffer;excluded:number[]} | {cancel:true} | SkyComputeRequest>) => {
   if("fieldData" in event.data){
     fieldCache=createGalacticFieldCache(event.data.fieldData);
-    radianceGeneration++;radianceKey="";recentFrames.clear();return;
+    radianceGeneration++;radianceKey="";recentFrames.clear();visibleLight=undefined;return;
   }
   if ("gaiaData" in event.data) {
     stellar.setGaia(event.data.gaiaData, event.data.excluded);
@@ -81,16 +96,18 @@ self.onmessage = (event: MessageEvent<{ catalogue: PointSourceSample[]; includeM
   void compute(request).catch(() => self.postMessage({kind:"failed",id:request.id} satisfies SkyWorkerMessage));
 };
 
+function deliverStars(prepared: SkyPointResult) {
+  const transfer=[prepared.vertices.buffer];
+  if (prepared.gaiaRows) transfer.push(prepared.gaiaRows.buffer);
+  self.postMessage({kind:'points', ...prepared} satisfies SkyWorkerMessage,{transfer});
+}
+
 async function compute(request: SkyComputeRequest) {
   const { position, mode, grade, width } = request;
   const height = width / 2;
   if (request.layer !== 'radiance') {
-    const prepared = await stellar.prepare(request);
-    if (prepared) {
-      const transfer=[prepared.vertices.buffer];
-      if (prepared.gaiaRows) transfer.push(prepared.gaiaRows.buffer);
-      self.postMessage({kind:'points', ...prepared} satisfies SkyWorkerMessage,{transfer});
-    }
+    const prepared = await stellar.prepare(request,request.layer==='points' ? deliverStars : undefined);
+    if (prepared) deliverStars(prepared);
   }
   if(request.layer === "points") {
     self.postMessage({kind:"ack",id:request.id,width} satisfies SkyWorkerMessage);
@@ -101,7 +118,7 @@ async function compute(request: SkyComputeRequest) {
   // If the asset is unavailable, the analytic integrator below is authoritative.
   if (request.layer === 'radiance' && !request.moving && width >= 384 && atSolarOrigin(position) && mode !== 'near-infrared') {
     const generation = ++radianceGeneration;
-    solarBands ??= loadSkyBinary('/data/solar-radiance-v1.bin.gz').then(decodeSolarBands).catch(()=>null);
+    solarBands ??= loadSkyBinary(SOLAR_BANDS_PATH).then(decodeSolarBands).catch(()=>null);
     const bands = await solarBands;
     if (generation !== radianceGeneration) {
       self.postMessage({kind:'ack',id:request.id,width:0} satisfies SkyWorkerMessage);
@@ -125,35 +142,49 @@ async function compute(request: SkyComputeRequest) {
   const radianceDistance=separation(radiancePosition,position);
   if(nextRadianceKey!==radianceKey || cachedWidth<width || radianceDistance>=5 || (width>=384 && radianceDistance>1e-9)) {
     const generation=++radianceGeneration;
-    // Independent background work can show a quick sky before the point catalogue
-    // finishes. Yield between strips so an obsolete refinement can be cancelled.
-    const levels = fieldCache ? [width] : request.layer === "radiance" && width > 128 ? [64, 128, width]
-      : request.layer === "radiance" && width > 64 ? [64, width] : [width];
-    const cachedSampler=fieldCache?.sample;
-    // Retain the precomputed smooth stellar components, but restore the complete
-    // 3-D cloud model at rest. The compact nucleus remains analytic in both paths.
-    const detailedSampler:GalacticFieldSampler|undefined=fieldCache?position=>{
-      const field=fieldCache!.sampleStellar(position);
-      field.dustRelativeDensity=sampleGalacticDustDensity(position);return field;
-    }:undefined;
-    for (const level of levels) {
-      if(level < width && nextRadianceKey===radianceKey && radianceDistance<5 && cachedWidth>=level) continue;
-      const pixels=new Uint8ClampedArray(level*level/2*4);
-      const suppliedCoarse=level===width&&request.coarsePixels?.length===pixels.length?request.coarsePixels:undefined;
-      const coarse=suppliedCoarse??(cachedSampler?new Uint8ClampedArray(pixels.length):undefined);
-      for(let row=0;row<level/2;row+=4) {
-        if(generation!==radianceGeneration) {
-          self.postMessage({kind:"ack",id:request.id,width:0} satisfies SkyWorkerMessage); return;
+    const visible=mode!=='near-infrared' && !request.moving;
+    const supplied=request.coarsePixels?.length===width*height*4?request.coarsePixels:undefined;
+    const stored=visible && visibleLight?.width===width && separation(visibleLight.position,position)<1e-9 ? visibleLight : undefined;
+    if(stored && (!fieldCache || supplied || stored.coarse)) {
+      radiancePixels=recolour(stored.bands,mode,grade);
+      coarsePixels=supplied ?? (stored.coarse?recolour(stored.coarse,mode,grade):undefined);
+    } else {
+      // Independent background work can show a quick sky before the point catalogue
+      // finishes. Yield between strips so an obsolete refinement can be cancelled.
+      const levels = fieldCache ? [width] : request.layer === "radiance" && width > 128 ? [64, 128, width]
+        : request.layer === "radiance" && width > 64 ? [64, width] : [width];
+      const cachedSampler=fieldCache?.sample;
+      // Retain the precomputed smooth stellar components, but restore the complete
+      // 3-D cloud model at rest. The compact nucleus remains analytic in both paths.
+      const detailedSampler:GalacticFieldSampler|undefined=fieldCache?position=>{
+        const field=fieldCache!.sampleStellar(position);
+        field.dustRelativeDensity=sampleGalacticDustDensity(position);return field;
+      }:undefined;
+      for (const level of levels) {
+        if(level < width && nextRadianceKey===radianceKey && radianceDistance<5 && cachedWidth>=level) continue;
+        const pixels=new Uint8ClampedArray(level*level/2*4);
+        const suppliedCoarse=level===width?supplied:undefined;
+        const coarse=suppliedCoarse??(cachedSampler?new Uint8ClampedArray(pixels.length):undefined);
+        const bands=visible && level===width ? new Float64Array(width*height*3) : undefined;
+        const baseline=bands && coarse && !suppliedCoarse ? new Float64Array(bands.length) : undefined;
+        for(let row=0;row<level/2;row+=4) {
+          if(generation!==radianceGeneration) {
+            self.postMessage({kind:"ack",id:request.id,width:0} satisfies SkyWorkerMessage); return;
+          }
+          const end=Math.min(row+4,level/2);
+          if(coarse&&!suppliedCoarse)renderGalaxyAllSkyRadiancePixels(position,mode,level,level/2,grade,{start:row,end,pixels:coarse,bands:baseline},cachedSampler);
+          renderGalaxyAllSkyRadiancePixels(position,mode,level,level/2,grade,{start:row,end,pixels,bands},detailedSampler);
+          await new Promise(resolve=>setTimeout(resolve,0));
         }
-        const end=Math.min(row+4,level/2);
-        if(coarse&&!suppliedCoarse)renderGalaxyAllSkyRadiancePixels(position,mode,level,level/2,grade,{start:row,end,pixels:coarse},cachedSampler);
-        renderGalaxyAllSkyRadiancePixels(position,mode,level,level/2,grade,{start:row,end,pixels},detailedSampler);
-        await new Promise(resolve=>setTimeout(resolve,0));
+        if(generation!==radianceGeneration){self.postMessage({kind:"ack",id:request.id,width:0} satisfies SkyWorkerMessage);return;}
+        if(level < width) {
+          self.postMessage({kind:"preview",id:request.id,position,mode,grade,width:level,height:level/2,pixels} satisfies SkyWorkerMessage,{transfer:[pixels.buffer]});
+        } else {
+          radiancePixels=pixels;
+          coarsePixels=coarse;
+          if(bands)visibleLight={position,width,bands,coarse:baseline};
+        }
       }
-      if(generation!==radianceGeneration){self.postMessage({kind:"ack",id:request.id,width:0} satisfies SkyWorkerMessage);return;}
-      if(level < width) {
-        self.postMessage({kind:"preview",id:request.id,position,mode,grade,width:level,height:level/2,pixels} satisfies SkyWorkerMessage,{transfer:[pixels.buffer]});
-      } else {radiancePixels=pixels;coarsePixels=coarse;}
     }
     radiancePosition=position; radianceKey=nextRadianceKey; cachedWidth=width;
   } else {
