@@ -1,6 +1,6 @@
-import { CROSSFADE_SECONDS, DEFAULT_MUSIC_VOLUME, regionalThemes, streamUrl, SoundtrackSequence, soundtrackZone, randomSilenceSeconds, type Soundtrack, type SoundtrackZone } from './soundtrack-selection.ts';
+import { CROSSFADE_SECONDS, MANUAL_FADE_SECONDS, DEFAULT_MUSIC_VOLUME, regionalThemes, streamUrl, SoundtrackSequence, soundtrackZone, randomSilenceSeconds, type Soundtrack, type SoundtrackZone } from './soundtrack-selection.ts';
 
-export type PlayMode = 'spaced' | 'continuous' | 'repeat';
+export type PlayMode = 'spaced' | 'continuous' | 'album' | 'repeat';
 export type MusicState = {
   status: 'waiting' | 'loading' | 'playing' | 'silence' | 'paused' | 'error';
   enabled: boolean;
@@ -9,7 +9,7 @@ export type MusicState = {
   mode: PlayMode;
   elapsed: number;
 };
-export const initialMusic: MusicState = { status: 'waiting', enabled: true, track: null, zone: 'solar', volume: DEFAULT_MUSIC_VOLUME, muted: false, error: false, mode: 'spaced', elapsed: 0 };
+export const initialMusic: MusicState = { status: 'waiting', enabled: true, track: null, zone: 'solar', volume: DEFAULT_MUSIC_VOLUME, muted: false, error: false, mode: 'continuous', elapsed: 0 };
 type Position = { x: number; y: number; z: number };
 type Voice = {
   audio: HTMLAudioElement; gain: GainNode; source: MediaElementAudioSourceNode; track: Soundtrack;
@@ -34,6 +34,7 @@ export class SoundtrackPlayer {
   private regionTimer: ReturnType<typeof setTimeout> | null = null;
   private silenceTimer: ReturnType<typeof setTimeout> | null = null;
   private regionCandidate: SoundtrackZone | null = null;
+  private fadeEnd = 0;
   private position: Position = { x: -8277, y: 0, z: 0 };
   private sequence: SoundtrackSequence;
   private firstPlay = true;
@@ -192,15 +193,20 @@ export class SoundtrackPlayer {
     if (next === this.regionCandidate) return;
     if (this.regionTimer) clearTimeout(this.regionTimer);
     this.regionCandidate = next;
+    // A second short hop should not chop off a still-audible outgoing track.
+    const remaining = this.context ? this.fadeEnd - this.context.currentTime : 0;
     this.regionTimer = setTimeout(() => {
       this.regionTimer = null; this.regionCandidate = null;
       const zone = soundtrackZone(this.position, this.state.zone);
       if (zone === this.state.zone) return;
       this.emit({ zone });
-      if (this.wantsPlayback && this.state.mode !== 'repeat' && (this.state.status === 'playing' || this.state.status === 'loading')) void this.next();
-    }, 3500);
+      if (!this.wantsPlayback || this.state.mode === 'repeat' || this.state.mode === 'album') return;
+      if ((this.pendingTrack ?? this.state.track)?.zone === zone) return;
+      if (this.state.status === 'playing' || this.state.status === 'loading')
+        void this.play(this.sequence.onArrival(zone), CROSSFADE_SECONDS);
+    }, Math.max(3500, remaining * 1000));
   }
-  async play(track?: Soundtrack) {
+  async play(track?: Soundtrack, transitionSeconds = MANUAL_FADE_SECONDS) {
     if (this.disposed) return;
     this.wantsPlayback = true;
     this.clearSilence();
@@ -215,9 +221,9 @@ export class SoundtrackPlayer {
       const resumed = this.context!.resume();
       const resume = this.state.status === 'paused' ? this.active?.track : undefined;
       const cued = this.firstPlay ? this.state.track : null;
-      const selected = track ?? this.pendingTrack ?? resume ?? cued ?? (this.firstPlay
-        ? regionalThemes[this.state.zone]
-        : this.sequence.next(this.state.zone, this.position));
+      const selected = track ?? this.pendingTrack ?? resume ?? cued ??
+        (this.state.mode === 'album' ? this.sequence.nextInAlbum()
+          : this.firstPlay ? regionalThemes[this.state.zone] : this.sequence.next(this.state.zone));
       this.pendingTrack = selected;
       if (this.active?.track.id === selected.id) {
         await Promise.all([resumed, this.active.audio.play()]);
@@ -242,8 +248,13 @@ export class SoundtrackPlayer {
       const previous = this.active;
       this.active = voice; this.incoming = null; this.pendingTrack = undefined; this.firstPlay = false;
       audio.loop = this.state.mode === 'repeat';
-      this.fade(voice, 1, previous ? CROSSFADE_SECONDS : startAt > 0 ? .45 : 2);
-      if (previous) { this.fade(previous, 0, CROSSFADE_SECONDS); this.retire(previous, CROSSFADE_SECONDS); }
+      const audible = previous && !previous.audio.paused && !previous.audio.ended;
+      this.fade(voice, 1, audible ? transitionSeconds : startAt > 0 ? .45 : track ? MANUAL_FADE_SECONDS : 2);
+      if (audible) {
+        this.fadeEnd = this.context!.currentTime + transitionSeconds;
+        this.fade(previous, 0, transitionSeconds);
+        this.retire(previous, transitionSeconds);
+      } else if (previous) this.release(previous);
       this.sequence.markPlayed(selected);
       audio.ontimeupdate = () => {
         const elapsed = Math.floor(audio.currentTime);
@@ -268,9 +279,12 @@ export class SoundtrackPlayer {
       this.emit({ status: stillPlaying ? 'playing' : 'error', enabled: !!stillPlaying, error: true });
     }
   }
-  next() { return this.play(this.sequence.next(this.state.zone, this.position)); }
+  next() {
+    return this.play(this.state.mode === 'album' ? this.sequence.nextInAlbum() : this.sequence.next(this.state.zone));
+  }
   pause() {
     this.wantsPlayback = false; this.pendingTrack = undefined; ++this.request;
+    this.fadeEnd = 0;
     this.clearSilence();
     if (this.regionTimer) clearTimeout(this.regionTimer);
     this.regionTimer = null; this.regionCandidate = null;

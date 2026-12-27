@@ -1,10 +1,11 @@
+import { DUST_GRIDS, dustSurveys } from './dust-surveys.ts';
 import type { LensView } from '../physics/gravitational-lensing.ts';
 import type { ObservationMode, ViewCamera } from "./contracts.ts";
 import type { Vector3 } from "../physics/vector.ts";
 import type { AtmospherePreset } from "./planet-atmosphere.ts";
 import { daylightVisibilityPenaltyMagnitude } from "./planet-atmosphere.ts";
 import { createCameraBasis } from "./projection.ts";
-import { cloudLatticeValue, type GalaxyColourGrade } from "./galaxy-radiance.ts";
+import type { GalaxyColourGrade } from "./galaxy-radiance.ts";
 import type { GalacticFieldCache } from "./galaxy-field-cache.ts";
 import type { SkyComputeResult } from "./sky-compute.worker.ts";
 import { galaxyVolumeShader } from "./galaxy-volume-shader.ts";
@@ -14,7 +15,6 @@ const vertexSource=`attribute vec2 position;void main(){gl_Position=vec4(positio
 const fragmentSource=`precision highp float;
 uniform sampler2D sky;
 uniform sampler2D detailSky;
-uniform sampler2D cloudCells;
 uniform sampler2D settledSky;
 uniform float settled;
 uniform float refinementWeight;
@@ -26,85 +26,6 @@ uniform float tangentHalfFov,exposure,atmosphere,infrared,sunAltitude,daylightPe
 const float pi=3.141592653589793;
 ${galaxyVolumeShader}
 
-// Smooth interpolation in a fixed three-dimensional lattice. Its adjacent
-// Z slices share a texel, so a single filtered sample gives all eight corners.
-float cellValue(vec3 p) {
-  vec3 cell=floor(p), f=fract(p);
-  f=f*f*(3.0-2.0*f);
-  vec2 coord=cell.xy+cell.z*vec2(37.0,17.0)+f.xy;
-  vec2 values=texture2D(cloudCells,(coord+0.5)/256.0).ra;
-  return mix(values.x,values.y,f.z)*2.0-1.0;
-}
-
-// Camera-only contrast for unresolved structure. Integrate in Galactic space
-// at fixed depths, attenuating remote layers behind foreground dust. Filter
-// out structure below a display pixel. Never modify the stellar flux or the
-// dust column used by the photometric and observational paths.
-vec3 cloudDetail(vec3 direction,vec3 radiance) {
-  const float layer=680.0;
-  float height=abs(observerPosition.z);
-  float fromPlane=-sign(observerPosition.z)*direction.z;
-  if(height>=layer && fromPlane<=0.0) return vec3(1.0);
-  // Use the actual intersection with the dusty slab when looking in from
-  // outside. Purely logarithmic depths form concentric shells and can skip
-  // the entire disc. Blend continuously as the observer leaves the plane.
-  float slope=max(0.000001,abs(direction.z));
-  float entry=max(0.0,(height-layer)/slope);
-  float exitPc=min(32000.0,(layer+sign(fromPlane)*height)/slope);
-  if(entry>=exitPc) return vec3(1.0);
-  float crossing=smoothstep(390.0,layer,height);
-  float start=0.0, span=148.0, transmission=1.0, contrast=0.0;
-  float layerStep=(exitPc-entry)/12.0;
-  for(int i=0;i<12;i++){
-    float distancePc=mix(start+0.5*span,entry+(float(i)+0.5)*layerStep,crossing);
-    vec3 p=observerPosition+direction*distancePc;
-    if(abs(p.z)<layer && length(p.xy)<24000.0) {
-      float envelope=(1.0-smoothstep(450.0,680.0,abs(p.z)))*(1.0-smoothstep(21700.0,24000.0,length(p.xy)));
-      // Approximate only the sub-pixel mask with the same vertical and
-      // radial scales as the dust layer. It remains continuous across the
-      // atlas/volume boundary and goes to zero outside the disc.
-      float radius=length(p.xy);
-      float mid=31.0*sin(2.0*atan(p.y,p.x)+radius/1650.0)+17.0*sin(5.0*atan(p.y,p.x)-radius/820.0);
-      float relative=exp((8277.0-radius)/3500.0-abs(p.z-mid)/105.0)*(1.0-exp(-radius*radius/2722500.0));
-      float column=relative*mix(span,layerStep,crossing)*(0.00072/1.085736)*envelope;
-      float behind=transmission*exp(-column);
-      // An oblique intersection stretches a pixel in the plane of the
-      // clouds. Suppress frequencies that cannot survive that projection.
-      float footprint=mix(1.0,1.0/max(slope,0.04),crossing);
-      float pixel=2.0*tangentHalfFov*distancePc*footprint/resolution.x;
-      // Broad clouds are already present in the integrated column. Use
-      // those scales only to bend the fine filaments. In the nearest few
-      // hundred parsecs even a 12 pc cell would cover several degrees.
-      vec3 q=p*vec3(1.0/42.0,1.0/42.0,1.0/24.0);
-      float bend=cellValue(q);
-      float filament=cellValue(q.yzx*3.5+0.55*bend);
-      float fine=cellValue(q.zxy*10.5+0.65*filament);
-      float density=0.7*smoothstep(260.0,780.0,distancePc)*filament*(1.0-smoothstep(5.0,14.0,pixel))
-        +0.8*smoothstep(80.0,310.0,distancePc)*fine*(1.0-smoothstep(1.7,5.0,pixel));
-      if(pixel<1.8) {
-        float fibre=cellValue(q*30.0+0.5*fine);
-        density+=0.52*fibre*(1.0-smoothstep(0.6,1.8,pixel));
-      }
-      // A cloud only obscures stars behind it. The fraction left along
-      // an outgoing ray falls with the thin-disc scale height.
-      float backlight=exp(-max(0.0,abs(p.z)-height)/300.0);
-      contrast+=(transmission-behind)*density*sqrt(transmission)*backlight;
-      transmission=behind;
-    }
-    start+=span;
-    span*=1.42;
-  }
-  float detail=-1.65*contrast;
-  detail*=inversesqrt(1.0+detail*detail);
-  float luma=dot(radiance,vec3(0.24,0.66,0.1));
-  // Detail is applied to a compressed image. Taper the modulation in
-  // highlights with the camera shoulder so bright regions stay coherent.
-  float headroom=1.0-smoothstep(0.18,0.57,luma);
-  // A long sample spans independent cells. Its small-scale contrast averages
-  // down, especially when seen obliquely from outside the disc.
-  float resolved=mix(1.0,inversesqrt(max(1.0,layerStep/80.0)),crossing);
-  return vec3(1.0+0.58*detail*headroom*resolved);
-}
 void main(){
   vec2 screen=gl_FragCoord.xy/resolution*2.0-1.0;
   vec3 direction=normalize(forward+cameraRight*screen.x*tangentHalfFov+cameraUp*screen.y*tangentHalfFov*resolution.y/resolution.x);
@@ -135,8 +56,7 @@ void main(){
     }
     colour=clamp(colour,0.0,1.0);
   }else colour=texture2D(sky,uv).rgb;
-  if(immersive>0.5 && observation>1.5 && observation<2.5)
-    colour*=cloudDetail(sampledDirection,colour);
+  // Dust attenuation already lives in the ray integral. No extra cloud mask.
   colour=pow(min(vec3(1.0),pow(colour,vec3(2.2))*pow(2.0,exposure)),vec3(1.0/2.2));
   if(atmosphere>0.5){
     float altitude=asin(clamp(dot(direction,zenith),-1.0,1.0))*180.0/pi;
@@ -189,37 +109,27 @@ export function createSkyBackgroundGpuRenderer(canvas:HTMLCanvasElement):SkyBack
   gl.useProgram(program);
   const buffer=gl.createBuffer()!;gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,-1,1,1,-1,1,1]),gl.STATIC_DRAW);
   const attribute=gl.getAttribLocation(program,"position");gl.enableVertexAttribArray(attribute);gl.vertexAttribPointer(attribute,2,gl.FLOAT,false,0,0);
-  const uniforms=Object.fromEntries(["lensDirection","lensDistance","lensStrength","lensShadow","sky","detailSky","cloudCells","settled","settledSky","fieldAtlas","fieldReady","observation","immersive","observerPosition","refinementWeight","resolution","forward","cameraRight","cameraUp","zenith","sun","tangentHalfFov","exposure","atmosphere","infrared","sunAltitude","daylightPenalty"].map(name=>[name,gl.getUniformLocation(program,name)]));
+  const uniforms=Object.fromEntries(["lensDirection","lensDistance","lensStrength","lensShadow","sky","detailSky","settled","settledSky","fieldAtlas","dustAtlas","fieldReady","observation","immersive","observerPosition","refinementWeight","resolution","forward","cameraRight","cameraUp","zenith","sun","tangentHalfFov","exposure","atmosphere","infrared","sunAltitude","daylightPenalty"].map(name=>[name,gl.getUniformLocation(program,name)]));
   const texture=gl.createTexture()!;gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texture);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.uniform1i(uniforms.sky,0);
-  const fieldTexture=gl.createTexture()!,detailTexture=gl.createTexture()!;
-  const upload=(target:WebGLTexture,unit:number,data:Uint8Array|Uint8ClampedArray,width:number,height:number)=>{
+  const fieldTexture=gl.createTexture()!,detailTexture=gl.createTexture()!,dustTexture=gl.createTexture()!;
+  const upload=(target:WebGLTexture,unit:number,data:Uint8Array|Uint8ClampedArray,width:number,height:number,format:number=gl.RGBA)=>{
     gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,target);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,width,height,0,gl.RGBA,gl.UNSIGNED_BYTE,data);
+    gl.texImage2D(gl.TEXTURE_2D,0,format,width,height,0,format,gl.UNSIGNED_BYTE,data);
   };
   // All sampler units must be complete even before the asynchronous cache arrives.
   for(const [target,unit] of [[texture,0],[fieldTexture,1],[detailTexture,2]] as const)upload(target,unit,new Uint8Array([0,0,0,255]),1,1);
+  upload(dustTexture,4,new Uint8Array(2),1,1,gl.LUMINANCE_ALPHA);
+  gl.uniform1i(uniforms.dustAtlas,4);
   gl.uniform1i(uniforms.fieldAtlas,1);gl.uniform1i(uniforms.detailSky,2);
   let settledMode: ObservationMode | undefined, settledGrade: GalaxyColourGrade | undefined;
   const panorama=gl.createTexture()!;
   upload(panorama,3,new Uint8Array([0,0,0,255]),1,1);
   gl.uniform1i(uniforms.settledSky,3);
   let settledPosition:Vector3|null=null;
-  // Slice z+1 at (x,y) is slice z at (x+37,y+17), wrapped across the tile.
-  const cloudTexture=gl.createTexture()!;
-  const cells=new Uint8Array(256*256*2);
-  for(let y=0;y<256;y++)for(let x=0;x<256;x++)
-    cells[(y*256+x)*2]=Math.round(127.5*(1+cloudLatticeValue(x,y,0)));
-  for(let y=0;y<256;y++)for(let x=0;x<256;x++)
-    cells[(y*256+x)*2+1]=cells[(((y+17)%256)*256+(x+37)%256)*2];
-  gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,cloudTexture);
-  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-  gl.texImage2D(gl.TEXTURE_2D,0,gl.LUMINANCE_ALPHA,256,256,0,gl.LUMINANCE_ALPHA,gl.UNSIGNED_BYTE,cells);
-  gl.uniform1i(uniforms.cloudCells,4);
   let solar:SkyComputeResult|null=null;
   let loaded=false,fieldLoaded=false,refinement:SkyComputeResult|null=null,refinementStarted=0;
   let captureProgram:WebGLProgram|null=null;
@@ -232,6 +142,8 @@ export function createSkyBackgroundGpuRenderer(canvas:HTMLCanvasElement):SkyBack
   const renderer:SkyBackgroundGpuRenderer={
     setFieldCache(cache){
       if(Math.max(cache.width,cache.height)>gl.getParameter(gl.MAX_TEXTURE_SIZE))return false;
+      const dust = dustSurveys();
+      if (dust) upload(dustTexture,4,dust,DUST_GRIDS.width,DUST_GRIDS.height,gl.LUMINANCE_ALPHA);
       upload(fieldTexture,1,cache.data,cache.width,cache.height);fieldLoaded=true;return true;
     },
     captureCoarseSky(position,mode,grade,width){
@@ -265,6 +177,7 @@ export function createSkyBackgroundGpuRenderer(canvas:HTMLCanvasElement):SkyBack
         gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
         const captureAttribute=gl.getAttribLocation(captureProgram,"position");gl.enableVertexAttribArray(captureAttribute);gl.vertexAttribPointer(captureAttribute,2,gl.FLOAT,false,0,0);
         gl.uniform1i(gl.getUniformLocation(captureProgram,"fieldAtlas"),1);
+        gl.uniform1i(gl.getUniformLocation(captureProgram,"dustAtlas"),4);
         gl.uniform2f(gl.getUniformLocation(captureProgram,"resolution"),width,height);
         gl.uniform3f(gl.getUniformLocation(captureProgram,"observerPosition"),position.x,position.y,position.z);
         gl.uniform1f(gl.getUniformLocation(captureProgram,"observation"),mode==="near-infrared"?3:mode==="camera"?2:mode==="dark-adapted"?1:0);
@@ -333,7 +246,7 @@ export function createSkyBackgroundGpuRenderer(canvas:HTMLCanvasElement):SkyBack
       gl.uniform1f(uniforms.daylightPenalty,daylightVisibilityPenaltyMagnitude(sunAltitude,atmosphere));
       gl.drawArrays(gl.TRIANGLES,0,6);return true;
     },
-    dispose(){if(frame!==null)cancelAnimationFrame(frame);gl.deleteTexture(texture);gl.deleteTexture(fieldTexture);gl.deleteTexture(detailTexture);gl.deleteTexture(cloudTexture);gl.deleteTexture(panorama);gl.deleteBuffer(buffer);gl.deleteProgram(program);if(captureProgram)gl.deleteProgram(captureProgram);},
+    dispose(){if(frame!==null)cancelAnimationFrame(frame);gl.deleteTexture(texture);gl.deleteTexture(fieldTexture);gl.deleteTexture(dustTexture);gl.deleteTexture(detailTexture);gl.deleteTexture(panorama);gl.deleteBuffer(buffer);gl.deleteProgram(program);if(captureProgram)gl.deleteProgram(captureProgram);},
   };
   return renderer;
 }

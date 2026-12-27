@@ -47,7 +47,7 @@ test('preserves upstream ranges, retries changed files in full and signals inval
 test('a streamed asset without a length header can seek using recorded sizes',async()=>{
   const source=fullTrack();
   source.headers.delete('Content-Length');
-  const req=new Request('https://local.test/api/music/14-first-light.mp3',{headers:{Range:'bytes=8-23'}});
+  const req=new Request('https://local.test/api'+tracks[0].src,{headers:{Range:'bytes=8-23'}});
   const result=musicResponse(req,source);
   assert.equal(result.status,206);
   assert.deepEqual(new Uint8Array(await result.arrayBuffer()),bytes.subarray(8,24));

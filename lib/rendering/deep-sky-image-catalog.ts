@@ -3,7 +3,7 @@ import { projectRelativePositionToSky, relativePositionParsec } from "../physics
 import type { Vector3 } from "../physics/vector.ts";
 import type { ViewCamera } from "./contracts.ts";
 import { equatorialDirectionToGalactic } from "./observed-star-catalog.ts";
-import { normalizeVector } from "../physics/vector.ts";
+import { addVector, crossProduct, dotProduct, normalizeVector, scaleVector, subtractVector } from "../physics/vector.ts";
 import { projectDirectionPerspective } from "./projection.ts";
 import { equatorialTangentAxes, projectExtendedAxis } from "./extended-source-frame.ts";
 
@@ -173,6 +173,21 @@ export const deepSkyImageSources: readonly DeepSkyImageSource[] = [
   }),
 ];
 
+// An Earth-view photograph is a tangent-plane observation, not a physical
+// sheet in space. Transport its roll by the shortest rotation to the new
+// line of sight. Keep the original right axis for a half-turn, where the
+// great circle is ambiguous. Rebuilding up preserves the image handedness.
+function photoFrame(right: Vector3, up: Vector3, direction: Vector3) {
+  const normal = crossProduct(up, right);
+  const sum = addVector(normal, direction);
+  const squared = dotProduct(sum, sum);
+  const tangent = squared > 1e-12
+    ? subtractVector(right, scaleVector(sum, 2 * dotProduct(right, sum) / squared))
+    : subtractVector(right, scaleVector(direction, dotProduct(right, direction)));
+  const horizontal = normalizeVector(tangent);
+  return { right: horizontal, up: crossProduct(horizontal, direction) };
+}
+
 export function projectDeepSkyImageSources(
   sources: readonly DeepSkyImageSource[],
   observerPositionParsec: Vector3,
@@ -199,8 +214,9 @@ export function projectDeepSkyImageSources(
     let downX = -focalLength * source.minorPhysicalDiameterParsec / (2*sky.distanceParsec) * Math.sin(angle);
     let downY = focalLength * source.minorPhysicalDiameterParsec / (2*sky.distanceParsec) * Math.cos(angle);
     if(source.imageRightUnit && source.imageUpUnit) {
-      const right=projectExtendedAxis(relativePosition,source.imageRightUnit,source.majorPhysicalDiameterParsec,camera,canvasWidth,canvasHeight);
-      const up=projectExtendedAxis(relativePosition,source.imageUpUnit,source.minorPhysicalDiameterParsec,camera,canvasWidth,canvasHeight);
+      const frame=photoFrame(source.imageRightUnit,source.imageUpUnit,sky.unitDirection);
+      const right=projectExtendedAxis(relativePosition,frame.right,source.majorPhysicalDiameterParsec,camera,canvasWidth,canvasHeight);
+      const up=projectExtendedAxis(relativePosition,frame.up,source.minorPhysicalDiameterParsec,camera,canvasWidth,canvasHeight);
       rightX=right.x;rightY=right.y;downX=-up.x;downY=-up.y;
     }
     if(![rightX,rightY,downX,downY].every(Number.isFinite)) continue;

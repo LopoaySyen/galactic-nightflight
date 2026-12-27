@@ -3,31 +3,34 @@ import catalog from '../../public/music/catalog.json' with { type: 'json' };
 export type SoundtrackZone = 'core' | 'disc' | 'solar' | 'outer';
 export type Soundtrack = {
   id: string; title: string; titleEn: string; zone: SoundtrackZone;
-  bpm: number; meter: number; durationSeconds: number; src: string; byteLength: number; character: string;
+  durationSeconds: number; src: string; byteLength: number; character: string; characterEn: string;
 };
 export const soundtracks = catalog as Soundtrack[];
 export const streamUrl = (track: Soundtrack) => '/api' + track.src;
-export const themePositionKey = 'nightflight-theme-position';
+export const musicSettingsKey = 'nightflight-music-settings';
 export const regionalThemes: Record<SoundtrackZone, Soundtrack> = {
-  solar: soundtracks.find(track => track.id === '14-first-light')!,
-  outer: soundtracks.find(track => track.id === '15-drift')!,
-  core: soundtracks.find(track => track.id === '16-inner-adagio')!,
-  disc: soundtracks.find(track => track.id === '17-across-the-arms')!,
+  solar: soundtracks.find(track => track.zone === 'solar')!,
+  disc: soundtracks.find(track => track.zone === 'disc')!,
+  core: soundtracks.find(track => track.zone === 'core')!,
+  outer: soundtracks.find(track => track.zone === 'outer')!,
 };
 export const openingTheme = regionalThemes.solar;
+export const themePositionKey = 'nightflight-theme-position:' + openingTheme.id;
+export const albumSeconds = soundtracks.reduce((sum, track) => sum + track.durationSeconds, 0);
 export function featuredScores(zone: SoundtrackZone) {
   return [openingTheme, zone === 'solar' ? regionalThemes.outer : regionalThemes[zone]];
 }
-export const DEFAULT_MUSIC_VOLUME = .12;
+export const DEFAULT_MUSIC_VOLUME = .22;
 export const CROSSFADE_SECONDS = 8;
+export const MANUAL_FADE_SECONDS = .65;
 export const MIN_SILENCE_SECONDS = 25;
 export const MAX_SILENCE_SECONDS = 95;
 export function randomSilenceSeconds(random: () => number = Math.random): number {
   return MIN_SILENCE_SECONDS + Math.floor(random() * (MAX_SILENCE_SECONDS - MIN_SILENCE_SECONDS + 1));
 }
 export const zoneNames = {
-  core: ['银心与内银河', 'Galactic heart'], disc: ['银河旋臂', 'Spiral arms'],
-  solar: ['太阳邻域', 'Solar neighbourhood'], outer: ['银河外围', 'Outer reaches'],
+  solar: ['太阳邻域', 'Solar neighbourhood'], disc: ['银河旋臂', 'Spiral arms'],
+  core: ['银心与内银河', 'Galactic heart'], outer: ['银河外围', 'Outer reaches'],
 } as const;
 
 type Position = { x: number; y: number; z: number };
@@ -43,22 +46,38 @@ export function soundtrackZone(position: Position, previous?: SoundtrackZone): S
   return 'disc';
 }
 
-/** A fresh weighted draw each time, excluding only the immediately preceding piece. */
+// Regional playback draws without replacement. A failed load never counts
+// as a play, and travelling away does not lose a region's listening history.
 export class SoundtrackSequence {
-  private lastId: string | null = null;
+  private heard = new Set<string>();
+  private last: Soundtrack | null = null;
   private random: () => number;
+
   constructor(random: () => number = Math.random) { this.random = random; }
-  markPlayed(track: Soundtrack) { this.lastId = track.id; }
-  next(zone: SoundtrackZone, position: Position): Soundtrack {
-    const pool = soundtracks.filter(track => track.zone === zone);
-    const candidates = pool.filter(track => track.id !== this.lastId);
-    // Within the inner galaxy, quicker pieces become more likely near the centre.
-    const warmth = Math.max(0, 1 - Math.hypot(position.x, position.y, position.z) / 5000);
-    const slowest = Math.min(...pool.map(track => track.bpm));
-    const range = Math.max(1, Math.max(...pool.map(track => track.bpm)) - slowest);
-    const weights = candidates.map(track => zone === 'core' ? 1 + warmth * 1.5 * (track.bpm - slowest) / range : 1);
-    let ticket = this.random() * weights.reduce((sum, weight) => sum + weight, 0);
-    const selected = candidates.find((_, index) => { ticket -= weights[index]; return ticket < 0; }) ?? candidates[candidates.length - 1];
-    return selected;
+
+  markPlayed(track: Soundtrack) {
+    const pool = soundtracks.filter(t=>t.zone === track.zone);
+    if (pool.every(t => this.heard.has(t.id))) {
+      for (const t of pool) this.heard.delete(t.id);
+    }
+    this.heard.add(track.id);
+    this.last = track;
+  }
+
+  nextInAlbum() {
+    const index = this.last ? soundtracks.indexOf(this.last) : -1;
+    return soundtracks[(index + 1) % soundtracks.length];
+  }
+
+  onArrival(zone: SoundtrackZone) {
+    const theme = regionalThemes[zone];
+    return this.heard.has(theme.id) ? this.next(zone) : theme;
+  }
+
+  next(zone: SoundtrackZone): Soundtrack {
+    const pool = soundtracks.filter(track => track.zone === zone && track.id !== this.last?.id);
+    const unheard = pool.filter(track => !this.heard.has(track.id));
+    const candidates = unheard.length ? unheard : pool;
+    return candidates[Math.floor(this.random() * candidates.length)];
   }
 }

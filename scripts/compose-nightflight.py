@@ -1,4 +1,5 @@
-"""Thirteen Night Skies, quiet piano edition.
+"""Archive of the Thirteen Night Skies piano edition.
+Renders under output/legacy-piano, separate from the current film score.
 Original scores; Yamaha C5 samples by Alexander Holm, Salamander, CC BY 3.0.
 Requires numpy, scipy and ffmpeg. All source samples are bundled locally.
 """
@@ -17,7 +18,7 @@ from night_sky_arrangements import ARRANGEMENTS
 from night_sky_soundscapes import render_soundscape
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT/'public/music'
+OUT = ROOT/'output/legacy-piano'
 SAMPLES = ROOT/'scripts/assets/salamander'
 SR = 32000
 MOTIF = [62, 69, 64, 66, 64]
@@ -298,12 +299,10 @@ if __name__=='__main__':
     manifest=[]
     for i,score in enumerate(SCORES):
         if args.track and score[0] not in args.track:
-            manifest.append(previous[score[0]])
+            if score[0] in previous:
+                manifest.append(previous[score[0]])
             continue
         entry=render(i,score,args.stems)
         manifest.append(entry)
         print(f'{i+1:02}/13 {entry["id"]} {entry["durationSeconds"]}s',flush=True)
-    # Preserve additional tracks that have no piano score in this script.
-    score_ids = {score[0] for score in SCORES}
-    manifest.extend(entry for key,entry in previous.items() if key not in score_ids)
     catalog_path.write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')

@@ -1,10 +1,11 @@
+import { type DustSegment, surveyedDensity } from './dust-surveys.ts';
 import { loadSkyBinary } from './sky-assets.ts';
 import type { Vector3 } from "../physics/vector.ts";
-import { BAR_ANGLE_RADIANS, type GalacticFieldSample } from "./galaxy-radiance.ts";
+import { BAR_ANGLE_RADIANS, centralDustDensity, type GalacticFieldSample } from "./galaxy-radiance.ts";
 
 /** A position-independent cache of the existing phenomenological Galactic model.
- * RGB hold thin-disc, thick-disc and bar emissivity; A holds dust density.
- * The compact nuclear component remains analytic, so its 7.5 pc core never
+ * RGB hold thin-disc, thick-disc and bar emissivity; A holds disc dust density.
+ * Nuclear starlight and central dust stay analytic, so its 7.5 pc core never
  * gets spread over a roughly 125 pc horizontal cache cell. */
 export const GALAXY_FIELD_CACHE = {
   size: 384,
@@ -17,15 +18,15 @@ export const GALAXY_FIELD_CACHE = {
   zScale: 60,
   zLog: Math.log1p(8000 / 60),
   valueScales: [0.02, 0.002, 0.01, 0.02],
-  logRanges: [Math.log1p(16 / 0.02), Math.log1p(1 / 0.002), Math.log1p(7 / 0.01), Math.log1p(28 / 0.02)],
-  path: "/data/galaxy-field-v1.bin.gz",
+  logRanges: [Math.log1p(16 / 0.02), Math.log1p(1 / 0.002), Math.log1p(7 / 0.01), Math.log1p(32 / 0.02)],
+  path: "/data/galaxy-field-v2.bin.gz",
 } as const;
 
 export interface GalacticFieldCache {
   data: Uint8Array;
   width: number;
   height: number;
-  sample(position: Vector3): GalacticFieldSample;
+  sample(position: Vector3, segment?: DustSegment): GalacticFieldSample;
   sampleStellar(position: Vector3): GalacticFieldSample;
 }
 
@@ -66,7 +67,7 @@ export function createGalacticFieldCache(data: Uint8Array): GalacticFieldCache {
     data,
     width: config.width,
     height: config.height,
-    sample(position) {
+    sample(position, segment) {
       if (position.x * position.x + position.y * position.y > config.extent * config.extent || Math.abs(position.z) > config.zExtent) {
         return { thinDiscEmissivity: 0, thickDiscEmissivity: 0, barBulgeEmissivity: 0, nuclearEmissivity: 0, dustRelativeDensity: 0 };
       }
@@ -93,7 +94,7 @@ export function createGalacticFieldCache(data: Uint8Array): GalacticFieldCache {
         thickDiscEmissivity: channel(1),
         barBulgeEmissivity: channel(2),
         nuclearEmissivity: cachedNuclearEmissivity(position),
-        dustRelativeDensity: channel(3),
+        dustRelativeDensity: surveyedDensity(position, channel(3) + centralDustDensity(position), segment),
       };
     },
     sampleStellar(position) {

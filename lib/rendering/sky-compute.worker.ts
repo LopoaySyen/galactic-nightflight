@@ -1,3 +1,4 @@
+import { installDustSurveys } from './dust-surveys.ts';
 import type { PointSourceSample, ObservationMode } from "./contracts.ts";
 import type { Vector3 } from "../physics/vector.ts";
 import { galaxyPixelWriter, renderGalaxyAllSkyRadiancePixels, sampleGalacticDustDensity, type GalaxyColourGrade, type GalacticFieldSampler } from "./galaxy-radiance.ts";
@@ -78,9 +79,10 @@ function deliver(result:SkyComputeResult,id:number){
 const separation = (a:Vector3|null,b:Vector3) => a ? Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z) : Infinity;
 
 let radianceGeneration = 0;
-self.onmessage = (event: MessageEvent<{ catalogue: PointSourceSample[]; includeModel?: boolean } | {fieldData:Uint8Array} | {gaiaData:ArrayBuffer;excluded:number[]} | {cancel:true} | SkyComputeRequest>) => {
-  if("fieldData" in event.data){
-    fieldCache=createGalacticFieldCache(event.data.fieldData);
+self.onmessage = (event: MessageEvent<{ catalogue: PointSourceSample[]; includeModel?: boolean } | {fieldData:Uint8Array} | {surveyData:Uint8Array} | {gaiaData:ArrayBuffer;excluded:number[]} | {cancel:true} | SkyComputeRequest>) => {
+  if ("fieldData" in event.data || "surveyData" in event.data) {
+    if ("fieldData" in event.data) fieldCache=createGalacticFieldCache(event.data.fieldData);
+    else installDustSurveys(event.data.surveyData);
     radianceGeneration++;radianceKey="";recentFrames.clear();visibleLight=undefined;return;
   }
   if ("gaiaData" in event.data) {
@@ -156,9 +158,9 @@ async function compute(request: SkyComputeRequest) {
       const cachedSampler=fieldCache?.sample;
       // Retain the precomputed smooth stellar components, but restore the complete
       // 3-D cloud model at rest. The compact nucleus remains analytic in both paths.
-      const detailedSampler:GalacticFieldSampler|undefined=fieldCache?position=>{
+      const detailedSampler:GalacticFieldSampler|undefined=fieldCache?(position, segment)=>{
         const field=fieldCache!.sampleStellar(position);
-        field.dustRelativeDensity=sampleGalacticDustDensity(position);return field;
+        field.dustRelativeDensity=sampleGalacticDustDensity(position, segment);return field;
       }:undefined;
       for (const level of levels) {
         if(level < width && nextRadianceKey===radianceKey && radianceDistance<5 && cachedWidth>=level) continue;

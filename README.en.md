@@ -91,7 +91,7 @@ In **Atlas**, select **Orion Nebula M42**. The camera centres on the nebula and 
 | Feature | What it does |
 | --- | --- |
 | **Travel through space** | Jump between seven galactic presets or adjust your position with the map, distance and angle controls. Stars are reprojected individually. Use **Copy view link** under **Position** to recall your Galactic position, camera, time and layers. This option is unavailable for Earth and black hole close-ups. |
-| **Look and track** | Drag the sky, change the field of view and look toward the galactic centre, outskirts or poles. Centre lock keeps your view directed at the centre as you move. Drag the sky to release it. |
+| **Look and track** | Drag the sky, change the field of view and look toward the galactic centre, outskirts or poles. Enable **Track centre** under **Position** to face the Galactic Centre as you move. Drag the sky to release it. |
 | **Advance time** | Play, pause or reverse motion at 1–100,000 simulated years per real second. Optionally let the observer follow an approximate orbit. |
 | **Observe from Earth** | Choose latitude, longitude and UTC time. Keep your local heading and altitude fixed to watch the sky move as Earth turns. |
 | **Set the atmosphere** | Choose space, a clear Earth-like atmosphere or light haze. Adjust the local star’s altitude and azimuth to compare night, twilight and day. |
@@ -101,7 +101,7 @@ In **Atlas**, select **Orion Nebula M42**. The camera centres on the nebula and 
 | **Deep sky tour** | Explore eight objects, or select a photograph in “All stops”. Exit to restore the previous view and settings. “Explore here” keeps the current view and opens the object details. |
 | **Sky photos** | Use the camera button to preview and download a PNG with the viewing angles and photo credits. The browser creates the image locally and leaves out the controls. |
 | **Observe without clutter** | Hide controls and optionally enter full screen in supported browsers. Use “Show controls” to return. |
-| **Night music** | Preview *First Light* on the homepage, then continue listening as you enter the sky. Visit the inner Galaxy for *Adagio at the Centre* or the spiral arms for *Across the Arms*. Scrub through a track, pick any of [17 pieces](public/music/README.md), or choose quiet gaps, continuous play or repeat. |
+| **Night music** | [*Beyond Daylight*](public/music/README.md) features 12 electronic and orchestral pieces totalling 28:15. Preview the theme at home and continue in the observatory. Listen by region, in album order, on repeat or with quiet gaps. |
 
 The opening scene combines ESO/S. Brunier’s Milky Way panorama with a simulated planet, clouds and sunrise. You can pause motion. With reduced motion enabled, the homepage shows a still and the tour waits for you to start playback.
 
@@ -168,7 +168,7 @@ The program first subtracts the observer's position from each object's position 
 | **Observed bright stars** | 7,369 stars with usable distances | A processed Yale Bright Star Catalogue subset with Hipparcos distances fills the bright end. [Provenance](public/data/bright-star-catalog-source.json). |
 | **Gaia observations** | 69,421 stars | A bright subset of Gaia Data Release 3 (DR3), with three position and three velocity components. [Selection and provenance](public/data/gaia-dr3-bright-6d-source.json). |
 | **Statistical model stars** | 184,320 large-scale tracers plus a local population | The [global model](lib/rendering/model-star-catalog.ts) samples the thin and thick discs, bar, bulge, nuclear region and stellar halo. Away from the Sun a [foreground model](public/data/resolved-foreground.md) adds stars in luminosity bins out to 225 pc from the observer. Simulated stars have no catalogue ID. |
-| **Integrated light and dust** | Three-dimensional emission and absorption integration | Accumulates unresolved starlight along each viewing ray, including dust absorption and reddening. [Implementation](lib/rendering/galaxy-radiance.ts). |
+| **Integrated light and dust** | Three-dimensional emission and extinction | [Local and inner-disc dust maps](public/data/dust-surveys.md) constrain the volume. A model fills gaps. The Data panel compares estimated visible and near-infrared transmission at three distances along your line of sight. |
 | **Extragalactic objects** | Nearby-galaxy catalogue and 2,048 statistical background galaxies | Catalogue targets have observational sources; statistical background objects are not individually identified real galaxies. [Catalogue](lib/rendering/extragalactic-catalog.ts). |
 | **Imagery and terrain** | Astronomical photographs, generated logos and rocky landscapes | Photographs supply image layers; terrain represents a hypothetical planetary environment. [Asset notices](THIRD_PARTY_NOTICES.md). |
 
@@ -200,6 +200,7 @@ The development server prints its local address. The repository contains the req
 ### Data services and sky caches
 
 - Name and identifier search runs in the browser. The edge service returns a compact Gaia magnitude index at `/api/gaia/v1/magnitudes.bin` and a single record by sample number. Near the Sun the camera, dark-adapted and infrared views load Gaia positions and velocities after the first view is ready. Choosing **Catalogue only** also requests that data. The renderer omits known duplicates in the nearby supplement. Picking resolves the original sample row locally. The `/api/music/` endpoint supports byte ranges for seeking.
+- See [survey inputs and build instructions](public/data/dust-surveys.md). Run `scripts/build-dust-surveys.py` after changing survey data and `node scripts/build-galaxy-field-cache.mjs` after changing the base Galaxy model. Rebuild the solar view after either change.
 - The initial view uses [three-band radiance and statistical point data](scripts/build-observer-sky.mjs). Projection, atmosphere and exposure are applied at runtime. After changing galactic emissivity, stellar populations or extinction, run `node scripts/build-observer-sky.mjs`. Use `--bands-only` or `--points-only` for a single affected file. When updating a cached dataset, change its version in the generator and loader together.
 
 ### Check and build

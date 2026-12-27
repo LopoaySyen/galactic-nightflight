@@ -58,7 +58,7 @@ export function SkyTour({ index, paused, ready, failed, onPause, onSelect, onExi
       </button>
       <h2>{station.name[language]}</h2>
       <p>{failed ? (en ? 'Image unavailable. Choose another stop.' : '影像未能载入，请切换到其他站点。') : ready ? station.note[language] : (en ? 'Loading photograph…' : '正在载入观测影像…')}</p>
-      <a href={station.image.sourcePage} target="_blank" rel="noreferrer">{en ? 'Photo' : '观测影像'} · {station.image.creditShort} ↗</a>
+      <a href={station.image.sourcePage} target="_blank" rel="noreferrer">{en ? 'Earth-view photo' : '地球视角影像'} · {station.image.creditShort} ↗</a>
     </div>
     <div className="tour-console">
       <div className="tour-route">{tourStops.map((stop,i) =>

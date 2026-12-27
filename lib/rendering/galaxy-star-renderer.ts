@@ -1,3 +1,4 @@
+import { dustSurveys } from './dust-surveys.ts';
 import { lensedPointImages, type LensView } from '../physics/gravitational-lensing.ts';
 import {solarSurveyWeight} from './solar-star.ts';
 import { apparentMagnitude } from "../physics/photometry.ts";
@@ -10,11 +11,16 @@ import { benchmarkLinearRgbFromTemperature } from "./spectrum.ts";
 
 const clamp = (value: number, minimum: number, maximum: number) =>
   Math.min(maximum, Math.max(minimum, value));
-const referenceExtinctionCache = new WeakMap<PointSourceSample, number>();
+let referenceAtlas: Uint8Array | undefined;
+let referenceExtinctionCache = new WeakMap<PointSourceSample, number>();
 
 /** Re-anchor measured brightness when the dust model changes; a binary
  * catalogue's stored reference belonged to the model used at export time. */
 function currentReferenceExtinction(emitter: PointSourceSample): number {
+  if (referenceAtlas !== dustSurveys()) {
+    referenceAtlas = dustSurveys();
+    referenceExtinctionCache = new WeakMap();
+  }
   const cached = referenceExtinctionCache.get(emitter);
   if (cached !== undefined) return cached;
   const distance = Math.hypot(emitter.positionParsec.x + 8277, emitter.positionParsec.y, emitter.positionParsec.z);

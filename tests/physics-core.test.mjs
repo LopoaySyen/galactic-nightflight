@@ -509,10 +509,13 @@ test("camera display calibration keeps the high-latitude sky dark while preservi
   };
   const luminance = ([red, green, blue]) => 0.2126 * red + 0.7152 * green + 0.0722 * blue;
   const galacticPole = sample(0, 87);
-  const innerMilkyWay = sample(0, 0);
+  // The fallback model resolves the absorbing midplane. Check that the
+  // stellar light flanking it remains visible without making dust luminous.
+  const lane = sample(0, 0);
+  const innerMilkyWay = sample(0, 7);
   const offPlane = sample(90, 30);
   assert.ok(Math.max(...galacticPole) <= 16);
-  assert.ok(luminance(innerMilkyWay) > 35);
+  assert.ok(luminance(innerMilkyWay) > 2 * luminance(lane));
   assert.ok(luminance(innerMilkyWay) > 2.5 * luminance(offPlane));
 });
 

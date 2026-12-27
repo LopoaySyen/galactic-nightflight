@@ -584,7 +584,16 @@
   .planetarium-shell:has(.observation-tour-layer) .planetarium-panel { left:14px; width:49vw; }
 }
 
-.location-panel .view-link { margin-top:5px; }
+.map-actions {
+  display:grid; grid-template-columns:repeat(2,auto); align-items:center;
+  justify-content:space-between; margin-top:6px; gap:5px 12px;
+}
+.map-actions .view-link { display:contents; }
+.map-actions .view-link label { grid-column:1/-1; min-width:0; }
+.planetarium-panel .map-actions .centre-lock {
+  margin:0; min-height:40px; padding:6px 8px; border:0; border-radius:10px; gap:9px; font-size:13px;
+}
+.planetarium-panel .map-actions .centre-lock[aria-checked=true] { color:var(--gold); }
 .planetarium-shell .view-link button {
   display:flex; align-items:center; gap:7px; min-height:38px; padding:4px 9px;
   border-radius:10px; background:var(--active); border:1px solid #efd29a26; color:var(--gold); font:500 13px/1.4 system-ui,sans-serif;
@@ -621,3 +630,66 @@
 .planetarium-panel .source-counts dd { margin:3px 0 0; font:21px var(--digits); color:#c8dbef; }
 .planetarium-panel .source-counts dl>div+div dd { color:var(--gold); }
 .planetarium-panel .source-counts p,.planetarium-panel .source-toggle p { font-size:13px; color:var(--muted); line-height:1.65; margin:10px 0 0; }
+
+/* Centre-of-view transmission. Both bands share the same percentage scale. */
+.planetarium-panel .dust-sightline { border-bottom:var(--hair); padding:4px 0 18px; }
+.dust-sightline h3 { margin:0; font-size:15px; font-weight:500; }
+.dust-sightline .dust-method { margin:0 0 9px; }
+.dust-sightline .dust-method summary { font-size:12px; color:var(--muted); line-height:1.65; cursor:pointer; padding:6px 0; }
+.dust-sightline .dust-method summary:hover, .dust-sightline .dust-method[open] summary { color:var(--gold); }
+.planetarium-panel .dust-sightline a { color:var(--muted); font-size:12px; text-decoration:none; min-height:32px; display:inline-flex; align-items:center; }
+.planetarium-panel .dust-sightline a:hover { color:var(--gold); }
+.planetarium-panel .dust-sightline p { font-size:13px; color:var(--muted); margin:4px 0 10px; line-height:1.65; }
+.dust-sightline table { width:100%; table-layout:fixed; border-collapse:collapse; margin-bottom:10px; }
+.dust-sightline :is(td, th) { padding:5px 0 5px 14px; text-align:right; }
+.dust-sightline th { font-size:12px; font-weight:400; color:var(--muted); }
+.dust-sightline th:first-child { text-align:left; padding-left:0; width:29%; }
+.dust-sightline tbody th { color:inherit; white-space:nowrap; font:12px var(--digits); }
+.dust-sightline td { font:14px var(--digits); font-variant-numeric:tabular-nums; color:#bdd6ec; }
+.dust-sightline td:last-child { color:var(--gold); }
+.dust-sightline td div { background:#ffffff1a; border-radius:2px; height:2px; margin:5px 0 2px; }
+.dust-sightline i { display:block; height:100%; background:currentColor; border-radius:inherit; }
+.planetarium-panel .dust-sightline button { width:100%; padding:9px 12px; min-height:40px; color:var(--gold); background:#d9b5730a; border:1px solid #d9b57340; border-radius:9px; font-size:13px; }
+.planetarium-panel .dust-sightline button:hover { background:#d9b57318; }
+
+/* Original score and track list */
+.planetarium-shell .music-panel { --pad:17px; --pad-x:20px; width:min(372px,calc(100vw - 22px)); overscroll-behavior:contain; background:linear-gradient(160deg,#171f2bf7,#0a0f17fc 57%); padding:var(--pad) var(--pad-x); }
+.music-panel .music-heading { color:var(--gold); font-size:12px; }
+.music-panel .music-heading button { display:grid; place-items:center; padding:0; width:34px; height:34px; border-radius:50%; margin-right:-6px; }
+.music-panel .music-heading button:hover { background:#ffffff10; color:white; }
+.music-panel .music-region { margin:12px 0 7px; font-size:12px; color:var(--muted); }
+.music-panel .music-now strong { font-size:23px; line-height:1.35; font-family:Georgia,"Songti SC","STSong","SimSun",serif; color:#f6f2eb; }
+.music-panel .music-now small { font-size:13px; line-height:1.5; min-height:1.5em; color:#b5c2d4; }
+.music-panel :is(.music-progress,.music-volume output,.music-library summary small,.music-group button>span:last-child) { font:12px var(--digits); font-variant-numeric:tabular-nums; }
+.music-panel .music-transport button { display:inline-flex; align-items:center; justify-content:center; gap:10px; min-height:44px; font-size:14px; }
+.music-panel .music-transport .music-play { color:var(--gold); }
+.music-panel .music-transport button:hover { border-color:var(--gold); }
+.music-panel .music-volume button { min-height:38px; }
+.music-panel .music-volume input,.music-panel .music-progress input { accent-color:var(--gold); }
+.music-panel .music-library { margin-top:13px; padding-top:8px; }
+.music-panel .music-library summary { min-height:40px; gap:10px; }
+.music-panel .music-library summary small { color:var(--muted); margin-left:auto; }
+.music-panel .music-library summary>span { display:inline-flex; }
+.music-panel .music-track-list { max-height:none; overflow:visible; padding-right:0; }
+.music-panel .music-group h3 { text-transform:uppercase; font-size:11px; letter-spacing:.1em; color:#9faec5; }
+.music-panel .music-group button { padding:9px; min-height:42px; }
+.music-panel .music-group button small { color:#aab5ca; font:12px var(--digits); }
+.music-panel .music-group button>span:last-child { display:flex; align-items:center; gap:10px; }
+.music-panel .music-library p { text-align:center; }
+@media (max-width:420px) {
+  .planetarium-shell .music-panel { --pad:12px; --pad-x:14px; }
+  .music-panel .music-modes { gap:1px; padding:2px; }
+  .music-panel .music-modes button { padding:8px 1px; }
+}
+
+@media (min-height:540px) {
+  .music-panel:has(.music-library[open]) { scroll-padding-top:168px; }
+  .music-panel:has(.music-library[open]) .music-primary {
+    position:sticky; top:calc(-1 * var(--pad)); z-index:1; background:#121924; border-bottom:var(--hair);
+    margin:calc(-1 * var(--pad)) calc(-1 * var(--pad-x)) 0; padding:10px var(--pad-x) 12px;
+  }
+  .music-panel:has(.music-library[open]) :is(.music-region,.music-hint,.music-featured,.music-now small) { display:none; }
+  .music-panel:has(.music-library[open]) .music-now strong { font-size:19px; }
+  .music-panel:has(.music-library[open]) .music-progress { margin:0; }
+  .music-panel:has(.music-library[open]) .music-transport { margin-top:3px; }
+}

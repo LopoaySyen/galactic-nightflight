@@ -2,6 +2,7 @@ import type { Vector3 } from '../physics/vector.ts';
 import type { PreparedGalaxyPointSource } from './galaxy-star-renderer.ts';
 import { starScintillationPhase } from './stellar-scintillation.ts';
 
+export const SOLAR_TRACERS_PATH = '/data/solar-tracers-v2.bin.gz';
 export const STAR_STRIDE = 11;
 export const SOLAR_ORIGIN = { x: -8277, y: 0, z: 0 } as const;
 export const atSolarOrigin = (p: Vector3) => p.x === SOLAR_ORIGIN.x && p.y === 0 && p.z === 0;

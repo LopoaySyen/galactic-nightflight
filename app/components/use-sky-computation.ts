@@ -10,7 +10,8 @@ export function useSkyComputation(emitters: PointSourceSample[], position: Vecto
   timeYears: number, mode: ObservationMode, grade: GalaxyColourGrade, moving: boolean,
   fieldCache:GalacticFieldCache|null=null,
   captureCoarseSky?:(request:SkyComputeRequest)=>Uint8ClampedArray|null,
-  referenceSky = false, includeModel = true, gaia?: {buffer:ArrayBuffer; excluded:number[]}, scrubbing=false) {
+  referenceSky = false, includeModel = true, gaia?: {buffer:ArrayBuffer; excluded:number[]}, scrubbing=false, surveys?: Uint8Array | null,
+  viewReady=true) {
   const [result, setResult] = useState<SkyComputeResult | null>(null);
   const [points, setPoints] = useState<SkyPointResult | null>(null);
   const [state, setState] = useState<"updating" | "ready" | "failed">("updating");
@@ -18,6 +19,7 @@ export function useSkyComputation(emitters: PointSourceSample[], position: Vecto
   const radianceWorkerRef = useRef<Worker | null>(null);
   const fieldCacheRef=useRef(fieldCache);
   const referenceRef=useRef(referenceSky);
+  const surveyRef=useRef(surveys);
   const settlingRef=useRef(false);
   const captureRef=useRef(captureCoarseSky);
   useEffect(()=>{captureRef.current=captureCoarseSky;},[captureCoarseSky]);
@@ -38,7 +40,7 @@ export function useSkyComputation(emitters: PointSourceSample[], position: Vecto
       layer==="radiance" && referenceRef.current ? [request.mode,request.grade,"solar"].join("|") :
       [request.position.x,request.position.y,request.position.z,request.mode,request.width,
         layer==="points"?request.timeYears:request.grade,layer==="points"?request.catalogueVersion:fieldCacheRef.current?1:0,
-        layer==="points" && request.scrubbing].join("|");
+        layer==="points" && request.scrubbing,!!surveyRef.current].join("|");
     const report=()=>setState(queues.some(queue=>queue.failed)?"failed":queues.every(queue=>queue.ready)?"ready":"updating");
     pumpRef.current=()=>{
       const latest=latestRef.current;if(!latest)return;
@@ -72,6 +74,16 @@ export function useSkyComputation(emitters: PointSourceSample[], position: Vecto
         }
         queue.sentKey=nextKey;queue.ready=false;queue.cancelled=false;
         const coarsePixels=sky&&!reference&&fieldCacheRef.current?captureRef.current?.(latest):null;
+        if (coarsePixels && surveyRef.current) {
+          // The GPU just traced the full survey grid at the requested site
+          // and cached a 1024 x 512 panorama. A second CPU pass would only
+          // reintroduce small-scale model variations in the unsurveyed sky.
+          // Keep the smaller readback for the separate lens and canvas paths.
+          setResult({id:latest.id, position:latest.position, mode:latest.mode, grade:latest.grade,
+            width:latest.width, height:latest.width/2, pixels:coarsePixels});
+          queue.ready = true;
+          continue;
+        }
         queue.active={...latest,layer:queue.layer,coarsePixels:coarsePixels??undefined};
         if (reference) { queue.active.moving=false; queue.active.width=384; }
         queue.worker.postMessage(queue.active,coarsePixels?[coarsePixels.buffer]:[]);
@@ -117,11 +129,21 @@ export function useSkyComputation(emitters: PointSourceSample[], position: Vecto
 
   useEffect(()=>{
     fieldCacheRef.current=fieldCache;
-    if(fieldCache&&radianceWorkerRef.current){
+    if(fieldCache && !surveys && radianceWorkerRef.current){
       const fieldData=fieldCache.data.slice();
       radianceWorkerRef.current.postMessage({fieldData},[fieldData.buffer]);
     }
-  },[fieldCache]);
+  },[fieldCache,surveys]);
+
+  useEffect(()=>{
+    surveyRef.current=surveys;
+    if (!surveys) return;
+    // Both workers own a local read-only copy. A new volume changes the
+    // optical depth along existing rays even when the observer is at rest.
+    pointsWorkerRef.current?.postMessage({surveyData:surveys});
+    radianceWorkerRef.current?.postMessage({surveyData:surveys});
+    versionRef.current++;
+  },[surveys]);
 
   useEffect(()=>{
     if (!gaia) return;
@@ -148,10 +170,11 @@ export function useSkyComputation(emitters: PointSourceSample[], position: Vecto
   },[position.x,position.y,position.z,mode,grade,moving,fieldCache,referenceSky]);
 
   useEffect(()=>{
+    if (!viewReady) return;
     referenceRef.current = referenceSky;
     latestRef.current={id:++sequenceRef.current,position,timeYears,mode,grade,
       moving,scrubbing,width:moving?128:384,catalogueVersion:versionRef.current};
     pumpRef.current();
-  },[emitters,includeModel,gaia,position,timeYears,mode,grade,moving,fieldCache,referenceSky,scrubbing]);
+  },[emitters,includeModel,gaia,position,timeYears,mode,grade,moving,fieldCache,referenceSky,scrubbing,surveys,viewReady]);
   return {result,points,state};
 }

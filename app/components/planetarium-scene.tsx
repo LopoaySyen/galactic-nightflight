@@ -5,6 +5,7 @@ import { useObservationLanguage, ObservationLanguageProvider } from './observati
 import Link from "next/link";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { stationCamera, tourStops } from "@/lib/rendering/sky-tour";
+import { DustSightline } from "./dust-sightline";
 import { SkyTour } from "./sky-tour";
 import { SkySnapshot } from "./sky-snapshot";
 import { FullscreenButton } from "./fullscreen-button";
@@ -67,6 +68,7 @@ import { createSkyBackgroundGpuRenderer, type SkyBackgroundGpuRenderer } from "@
 import { resolveQuickView, turnInLocalFrame } from "@/lib/rendering/quick-view";
 import { useSkyComputation } from "./use-sky-computation";
 import type { SkyComputeRequest } from "@/lib/rendering/sky-compute.worker";
+import { loadDustSurveys } from "@/lib/rendering/dust-surveys";
 import { loadGalacticFieldCache, type GalacticFieldCache } from "@/lib/rendering/galaxy-field-cache";
 import { blendDeepSkyPhoto } from "@/lib/rendering/deep-sky-composite";
 import { atSolarOrigin, SOLAR_ORIGIN, STAR_STRIDE, unpackStellarField } from "@/lib/rendering/stellar-buffer";
@@ -311,6 +313,8 @@ function PlanetariumView() {
     velocityKilometresPerSecond: circularVelocityAtPosition(INITIAL_OBSERVER_POSITION),
   });
   const [isPositionScrubbing, setIsPositionScrubbing] = useState(false);
+  const [surveys,setSurveys] = useState<Uint8Array | null>();
+  const [allowPreview,setAllowPreview] = useState(false);
   const [galacticFieldCache,setGalacticFieldCache]=useState<GalacticFieldCache|null>(null);
   const observedStars = useMemo(() => includeNearbyStars(observedBrightStars), [observedBrightStars]);
   const observedStarsById = useMemo(() => {
@@ -337,7 +341,7 @@ function PlanetariumView() {
   const { result: skyComputation, points: latestPoints, state: computeState } = useSkyComputation(
     galaxyPointSources, fieldPosition, simulationTimeYears, observationMode,
     galaxyColourGrade, isPositionScrubbing || isTimePlaying,
-    galacticFieldCache,captureCoarseSky,!needsField,includeModel,fullGaia,isPositionScrubbing,
+    galacticFieldCache,captureCoarseSky,!needsField,includeModel,fullGaia,isPositionScrubbing,surveys,viewReady && (!needsField || surveys !== undefined || allowPreview || isPositionScrubbing),
   );
   // A distant set of foreground samples must not become an apparent
   // cluster at the previous site during a jump.
@@ -410,12 +414,26 @@ function PlanetariumView() {
       starsGpuRef.current = null; backgroundGpuRef.current = null; uploadedSourcesRef.current = undefined; uploadedBackgroundRef.current = null; };
   }, []);
 
+  // At the reference epoch both solar assets already include the surveys.
+  const needsDust = needsField || simulationTimeYears !== 0 || activePanel === "physics";
+  useEffect(() => {
+    if (!needsDust || surveys !== undefined) return;
+    let cancelled = false;
+    // Do not trace the entire catalogue twice on direct arrivals. A slow
+    // download can still give way to an analytic preview while it finishes.
+    const preview = window.setTimeout(() => setAllowPreview(true), 1400);
+    void loadDustSurveys().then(data => { if (!cancelled) setSurveys(data); })
+      .catch(() => { if (!cancelled) setSurveys(null); })
+      .finally(() => window.clearTimeout(preview));
+    return () => { cancelled = true; window.clearTimeout(preview); };
+  }, [needsDust,surveys]);
+
   // An optical view at the reference site has a full resolution sky. Defer
   // the 3-D volume until an observation actually needs another line of sight.
   useEffect(() => {
     if (!needsField || galacticFieldCache || !backgroundGpuRef.current) return;
     let cancelled = false;
-    void loadGalacticFieldCache().then(cache => {
+    void Promise.all([loadGalacticFieldCache(), loadDustSurveys().catch(()=>null)]).then(([cache]) => {
       if (!cancelled && backgroundGpuRef.current?.setFieldCache(cache)) setGalacticFieldCache(cache);
     }).catch(error => console.warn('Volume unavailable, using the analytic sky.', error));
     return () => { cancelled = true; };
@@ -1433,13 +1451,16 @@ function PlanetariumView() {
     manuallyFramed.current = false;
     setTourIndex(index);
     frameStation(index);
-    const url = new URL(window.location.href);
+    // Keep the departure in the address through every stop. Earth location
+    // and lens settings are not part of the shareable Galactic view.
+    const canShare = !earthActive && !closeLens && scope === 'galaxy-prediction';
+    const url = new URL(!touring && canShare ? currentViewLink() : window.location.href);
     url.searchParams.set('tour', tourStops[index].id);
-    window.history.replaceState(window.history.state, '', url);
+    window.history.replaceState(window.history.state, '', url.href.replaceAll('%2C', ','));
   };
-  const startTour = (index: number, departure = viewAngles) => {
+  const startTour = (index: number) => {
     restoreDeparture.current = () => {
-      setCamera(departure); setCentreLocked(centreLocked); setScope(scope);
+      setCamera(viewAngles); setCentreLocked(centreLocked); setScope(scope);
       setObservationMode(observationMode); setAtmospherePreset(atmospherePreset);
       setDisplayExposureStops(displayExposureStops); setGalaxyColourGrade(galaxyColourGrade);
       setShowDeepSkyImages(showDeepSkyImages); setEnhanceDeepSkyScale(enhanceDeepSkyScale);
@@ -1463,9 +1484,9 @@ function PlanetariumView() {
     restoreDeparture.current = null;
     cancelSkyPointer();
     setTourIndex(null);
-    const url = new URL(window.location.href);
+    const url = new URL(stay && !earthActive && !closeLens ? currentViewLink() : window.location.href);
     url.searchParams.delete('tour');
-    window.history.replaceState(window.history.state, '', url);
+    window.history.replaceState(window.history.state, '', url.href.replaceAll('%2C', ','));
     canvasRef.current?.focus();
   };
   const currentViewLink = () => observationLink(window.location.href,language,{
@@ -1481,10 +1502,7 @@ function PlanetariumView() {
   const enterObservatory = useEffectEvent(() => {
     setViewReady(true);
     const params = new URL(window.location.href).searchParams;
-    const id = params.get('tour');
-    const index = tourStops.findIndex(stop => stop.id === id);
     const initialView = { ...viewAngles, horizontalFieldOfViewDegrees:restFieldAngle() };
-    if (index >= 0) { startTour(index, initialView); return; }
     const view = readObservationLink(params);
     if (view) {
       relocateObserver(view.position);
@@ -1509,8 +1527,21 @@ function PlanetariumView() {
       return;
     }
     setCamera(initialView);
+    if (tourStops.some(stop => stop.id === params.get('tour'))) return;
     try { setWelcome(shouldShowObservationTutorial(window.localStorage)); } catch { setWelcome(true); }
   });
+  // Frame a linked station only after the restored observer and camera have
+  // been applied. Leaving the tour then restores the actual departure.
+  const enterLinkedTour = useEffectEvent(() => {
+    const id = new URL(window.location.href).searchParams.get('tour');
+    const index = tourStops.findIndex(stop => stop.id === id);
+    if (!touring && index >= 0) startTour(index);
+  });
+  useEffect(() => {
+    if (!viewReady || !new URLSearchParams(window.location.search).has("tour")) return;
+    const frame = requestAnimationFrame(() => enterLinkedTour());
+    return () => cancelAnimationFrame(frame);
+  }, [viewReady]);
   const fitTour = useEffectEvent(() => { if (tourIndex !== null && !manuallyFramed.current) frameStation(tourIndex); });
   useEffect(() => {
     const frame = requestAnimationFrame(() => enterObservatory());
@@ -2022,12 +2053,14 @@ function PlanetariumView() {
                 </button>)}
               </div>
               <p>{galaxyColourGrade==='immersive'
-                ? en?'Emphasises modeled dust structure and subtle camera colour. It adds no sky glow.':'保留暗空，突出相机色彩和模拟尘埃的细节。'
-                : en?'Displays integrated starlight without extra cloud contrast.':'按沿途累积的星光和消光显示银河，保留原有的云层对比度。'}</p>
+                ? en?'Brings out the colours of starlight. Both profiles use the same dust model.':'突出星光的色彩。两种显示方式采用相同的尘埃模型。'
+                : en?'More subdued colours at the same brightness.':'降低色彩饱和度，保留星光的明暗层次。'}</p>
             </div>}
             <label className="planetarium-range"><span><b>{t("显示曝光")}</b><output>{displayExposureStops > 0 ? "+" : ""}{displayExposureStops.toFixed(1)}{t(" 级")}</output></span>
               <InstrumentRange min={closeLens?-40:-2} max={closeLens?20:3} step="0.1" value={displayExposureStops} onChange={event => setDisplayExposureStops(Number(event.target.value))} />
-              <small>{en?'Each stop doubles the linear light signal.':'曝光每增加一级，显示前的线性光信号加倍。'}</small>
+              <small>{en?'Each stop doubles the linear light signal.':'曝光每增加一级，显示前的线性光信号加倍。'}
+                {(observationMode === 'camera' || observationMode === 'near-infrared') && !nearLens &&
+                  (en ? ' The camera holds the same exposure as you move.' : '移动时，相机保持相同的曝光。')}</small>
             </label>
             <label className="planetarium-range">
               <span><b>{t("水平视场角")}</b><output>{camera.horizontalFieldOfViewDegrees.toFixed(camera.horizontalFieldOfViewDegrees < 1 ? 2 : camera.horizontalFieldOfViewDegrees < 10 ? 1 : 0)}°</output></span>
@@ -2101,7 +2134,14 @@ function PlanetariumView() {
               <dt>pc</dt>
             </dl>
             <p className="map-hint">{en?'Drag to move on the disc at Z = 0. Moving resets time.':'拖动星图可在盘面上定位，Z 归零。移动后时间重置。'}</p>
-            {!earthActive && !closeLens && scope==='galaxy-prediction' && <CopyViewButton link={currentViewLink}/>}
+            {!earthActive && !closeLens && scope==='galaxy-prediction' && <div className="map-actions">
+              <button type="button" role="switch" aria-checked={centreLocked} className="centre-lock"
+                disabled={!centreLocked && galactocentricRadiusParsec(observerPositionParsec) < 1e-9}
+                onClick={toggleCentreLock}>
+                {en ? 'Track centre' : '锁定银心'}<i aria-hidden="true"/>
+              </button>
+              <CopyViewButton link={currentViewLink}/>
+            </div>}
             <section className="observer-presets" aria-label={t("观察位置跳转")}>
               <h3>{en?'Destinations':'快速抵达'}</h3>
               <div>
@@ -2142,6 +2182,8 @@ function PlanetariumView() {
         {activePanel === "physics" && (
           <div className="panel-body physics-panel">
             <div className="panel-heading"><div><span>{t("科学状态")}</span><h2>{t("物理与数据来源")}</h2></div><button type="button" onClick={closePanel} aria-label={t("关闭物理状态")}><FlightIcon name="close" size={18}/></button></div>
+            {scope === "galaxy-prediction" && !nearLens && <DustSightline position={fieldPosition}
+              camera={camera} mode={observationMode} setMode={setObservationMode} surveys={surveys} />}
             {stellarLayers}
             {scope==='galaxy-prediction' ? <section className="source-counts">
               <h3>{en?'All-sky star sample':'全天星点样本'}</h3>
@@ -2158,8 +2200,8 @@ function PlanetariumView() {
               <div><i className="inferred" /><span>
                 <strong>{en?'Which stars are simulated?':'哪些星点来自模拟？'}</strong>
                 <small>{en
-                  ? 'The combined view fades the local Gaia sample with distance from the Sun. Elsewhere, the density of the disc and bulge and the local luminosity function set the star counts and brightness. The dust pattern is also a statistical estimate.'
-                  : '在「星表与模型」中，太阳附近的 Gaia 样本随观测点远离太阳而淡出。其他区域的星点数量和亮度由银盘、核球密度和近邻恒星光度分布估算。细小的尘埃纹理也来自模拟。'}</small>
+                  ? 'The combined view fades the local Gaia sample with distance from the Sun. Elsewhere, the density of the disc and bulge and the local luminosity function set the star counts and brightness. Dust attenuation uses 3D survey reconstructions where available and a Galactic model elsewhere.'
+                  : '在「星表与模型」中，太阳附近的 Gaia 样本随观测点远离太阳而淡出。其他区域的星点数量和亮度由银盘、核球密度和近邻恒星光度分布估算。尘埃消光优先采用巡天资料重建的三维分布，资料不足处由模型补全。'}</small>
               </span></div>
               <div><i className="inferred" /><span><strong>{t("模型推断")}</strong><small>{modelStarCount.toLocaleString(locale)}{t(" 个恒星族群示踪点；银河盘、厚盘、棒、核球与核星盘连续辐射场。")}</small></span></div>
               <div><i className="observed" /><span><strong>{t("银河系外天体")}</strong><small>{cataloguedExtragalacticSources.length}{t(" 个有目录约束的近邻星系，加上 ")}{statisticalBackgroundGalaxies.length.toLocaleString(locale)}{t(" 个统计背景星系；距离、角大小和银河尘埃随视点重算。")}</small></span></div>

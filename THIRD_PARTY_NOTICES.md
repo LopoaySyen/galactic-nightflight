@@ -46,13 +46,20 @@
 - 首页主题使用原有观测照片的高分辨率发布版本：`public/brand/theme-orion.webp` 来自 https://cdn.eso.org/images/publicationjpg/eso1723a.jpg ；`theme-andromeda.webp` 来自 https://cdn.esahubble.org/archives/images/publicationjpg/heic1502b.jpg 。署名与许可同上面的猎户座、仙女座条目。只转换格式，网页另行进行裁切、压暗与主题过渡。
 - 标签页图标是在已选星舟标志基础上通过图像生成重新适配，采用浅蓝底、加粗深蓝图形，并提供多个小尺寸版本。提示词见 `public/brand/favicon-generation-prompt.txt`。
 
-## 静谧钢琴配乐音色 / Quiet piano soundtrack samples
+## 三维尘埃图 / Three-dimensional dust maps
 
-The original Nightflight arrangements use modified Salamander Grand Piano samples (Yamaha C5), recorded by Alexander Holm and distributed by Tone.js under CC BY 3.0.
-Source and attribution: https://github.com/Tonejs/audio/tree/master/salamander
-License: https://creativecommons.org/licenses/by/3.0/
-Modifications: resampling, softened attacks, low-pass filtering, release envelopes, stereo narrowing and reverb. See public/music/CREDITS.md. No Minecraft or C418 recordings or melodies are incorporated.
+`public/data/dust-surveys-v1.bin.gz` combines two reconstructions. The project converts extinction units, differences cumulative distances, resamples and smooths data, crops the grids and encodes their weights. See `public/data/dust-surveys.md` for the method and limitations.
 
+- Gordian Edenhofer, Catherine Zucker, Philipp Frank, Andrew K. Saydjari, Joshua S. Speagle, Douglas Finkbeiner and Torsten Enßlin. [A Parsec-Scale Galactic 3D Dust Map out to 1.25 kpc from the Sun, v1.0](https://doi.org/10.5281/zenodo.8187943). The data are licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- D. J. Marshall, A. C. Robin, C. Reylé, M. Schultheis and S. Picaud (2006), [A&A 453, 635](https://arxiv.org/abs/astro-ph/0604427). This project used the VizieR catalogue access tool, CDS, Strasbourg, France, [J/A+A/453/635, Table 1](https://doi.org/10.26093/cds/vizier.34530635). Source data retain their original rights. See [CDS terms](https://cds.unistra.fr/legals/).
+
+## 日光之外 / Beyond Daylight
+
+All twelve current instrumental tracks were generated with OpenAI Sound for this project, edited, filtered, faded and level-matched. See `public/music/CREDITS.md`.
+
+## 历史钢琴素材 / Archived piano samples
+
+The archived piano generator uses [Salamander Grand Piano samples](https://github.com/Tonejs/audio/tree/master/salamander) (Yamaha C5), recorded by Alexander Holm and distributed by Tone.js under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Its processing includes resampling, softened attacks, low-pass filtering, release envelopes, stereo narrowing and reverb. The current album uses no samples from this archive.
 
 ## Chinese stellar names
 

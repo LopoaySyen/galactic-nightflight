@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { FlightIcon } from './flight-icon';
-import { openingTheme, streamUrl, themePositionKey } from '@/lib/audio/soundtrack-selection';
+import { DEFAULT_MUSIC_VOLUME, musicSettingsKey, openingTheme, streamUrl, themePositionKey } from '@/lib/audio/soundtrack-selection';
 
 const onClient = () => () => {};
 
@@ -28,7 +28,11 @@ export function HomeScore({ en }: { en: boolean }) {
     if (!media.paused) { media.pause(); return; }
     setError(false);
     if (media.error) media.load();
-    media.volume = .34;
+    media.volume = DEFAULT_MUSIC_VOLUME;
+    try {
+      const saved = JSON.parse(localStorage.getItem(musicSettingsKey) ?? 'null');
+      if (typeof saved?.volume === 'number' && saved.volume > 0 && saved.volume <= 1) media.volume = saved.volume;
+    } catch { /* The theme can also be previewed without storage. */ }
     try { await media.play(); }
     catch (reason) { if (!(reason instanceof Error && reason.name === 'AbortError')) setError(true); }
   };

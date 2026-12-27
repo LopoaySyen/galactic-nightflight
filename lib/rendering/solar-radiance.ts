@@ -1,7 +1,7 @@
 import type { ObservationMode } from './contracts.ts';
 import { galaxyPixelWriter, type GalaxyColourGrade, type GalaxyRadianceResult } from './galaxy-radiance.ts';
 
-export const SOLAR_BANDS_PATH = '/data/solar-radiance-v2.bin.gz';
+export const SOLAR_BANDS_PATH = '/data/solar-radiance-v3.bin.gz';
 export const SOLAR_WIDTH = 2048;
 export const SOLAR_HEIGHT = SOLAR_WIDTH / 2;
 const size = SOLAR_WIDTH * SOLAR_HEIGHT;

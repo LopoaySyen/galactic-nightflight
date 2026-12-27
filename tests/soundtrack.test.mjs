@@ -1,20 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { featuredScores, soundtracks, SoundtrackSequence, soundtrackZone, DEFAULT_MUSIC_VOLUME, randomSilenceSeconds, MIN_SILENCE_SECONDS, MAX_SILENCE_SECONDS } from '../lib/audio/soundtrack-selection.ts';
 import { SoundtrackPlayer } from '../lib/audio/soundtrack-player.ts';
 
 const solar = { x: -8277, y: 0, z: 0 };
 const core = { x: -1000, y: 0, z: 300 };
 
-test('the piano collection and all four regional scores are local and distinct', () => {
-  assert.equal(soundtracks.length, 17);
+test('the new electronic and orchestral album has four local suites', () => {
+  assert.equal(soundtracks.length, 12);
   assert.equal(new Set(soundtracks.map(track => track.id)).size, soundtracks.length);
   for (const zone of ['core', 'disc', 'solar', 'outer']) assert.ok(soundtracks.filter(t => t.zone === zone).length >= 3);
+  const files = readdirSync(new URL('../public/music', import.meta.url)).filter(name=>name.endsWith('.mp3'));
+  assert.deepEqual(files.sort(), soundtracks.map(t=>t.src.slice(7)).sort());
+  assert.equal(soundtracks.reduce((sum,t)=>sum+t.durationSeconds,0),1695);
   for (const track of soundtracks) {
-    if(track.id === '15-drift') assert.equal(track.durationSeconds, 72);
-    else if (track.id === '16-inner-adagio') assert.equal(track.durationSeconds, 96);
-    else assert.ok(track.durationSeconds > 120);
+    assert.ok(track.durationSeconds > 120);
+    assert.ok(track.character && track.characterEn && track.title && track.titleEn);
     const file = new URL('../public' + track.src, import.meta.url);
     assert.equal(statSync(file).size,track.byteLength);
     assert.ok(track.byteLength > 2_000_000);
@@ -23,9 +25,9 @@ test('the piano collection and all four regional scores are local and distinct',
 });
 
 test('the theme stays in place and the second shortcut follows the local score', () => {
-  for (const [zone, id] of Object.entries({ solar: '15-drift', outer: '15-drift', core: '16-inner-adagio', disc: '17-across-the-arms' })) {
+  for (const [zone, id] of Object.entries({ solar: '10-far-shore', outer: '10-far-shore', core: '07-well-of-light', disc: '04-arm-to-arm' })) {
     const [theme, regional] = featuredScores(zone);
-    assert.equal(theme.id, '14-first-light');
+    assert.equal(theme.id, '01-beyond-daylight');
     assert.equal(regional.id, id);
     assert.equal(regional.zone, zone === 'solar' ? 'outer' : zone);
   }
@@ -44,23 +46,24 @@ test('solar atmosphere is local in 3D, and region boundaries have hysteresis', (
   assert.equal(soundtrackZone({ x: -8277, y: 1400, z: 0 }, 'disc'), 'disc');
 });
 
-test('each selection is a new draw; A B A is allowed without exhausting a region', () => {
+test('local playback exhausts each suite without adjacent duplicates', () => {
   for (const zone of ['core', 'disc', 'solar', 'outer']) {
     const sequence = new SoundtrackSequence(() => 0);
     const ids = [];
-    for (let i = 0; i < 3; i++) {
-      const track = sequence.next(zone, solar);
+    for (let i = 0; i < 9; i++) {
+      const track = sequence.next(zone);
       assert.equal(track.zone, zone);
       ids.push(track.id); sequence.markPlayed(track);
     }
-    assert.notEqual(ids[0], ids[1]); assert.equal(ids[0], ids[2]);
+    for (let i=0;i<9;i+=3) assert.equal(new Set(ids.slice(i,i+3)).size, 3);
+    for (let i=1;i<9;i++) assert.notEqual(ids[i],ids[i-1]);
   }
 });
 
-test('different random values can select every local piece, including the slower core scores', () => {
+test('different random values can select every local piece', () => {
   for (const zone of ['core', 'disc', 'solar', 'outer']) {
     const selected = new Set();
-    for (let i = 0; i < 100; i++) selected.add(new SoundtrackSequence(() => i / 100).next(zone, core).id);
+    for (let i = 0; i < 100; i++) selected.add(new SoundtrackSequence(() => i / 100).next(zone).id);
     assert.equal(selected.size, soundtracks.filter(track => track.zone === zone).length);
   }
   assert.equal(randomSilenceSeconds(() => 0), MIN_SILENCE_SECONDS);
@@ -102,7 +105,7 @@ test('music is enabled by default and starts automatically when the browser perm
   h.player.startAutomatically(); await settle();
   assert.equal(h.player.state.status, 'playing');
   assert.equal(h.audios[0].src,'/api'+h.player.state.track.src);
-  assert.equal(h.gains[0].gain.value, .12);
+  assert.equal(h.gains[0].gain.value, DEFAULT_MUSIC_VOLUME);
   h.player.setVolume(.23); h.player.setMuted(true);
   assert.equal(h.gains[0].gain.value, 0);
   assert.equal(h.player.state.volume, .23);
@@ -154,7 +157,7 @@ test('changing regions waits for a stable destination, then crossfades without a
 
 test('natural endings leave silence, movement cannot cut it short, and the next draw uses the new location', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const h = harness(); await h.player.play();
+  const h = harness(); h.player.setMode('spaced'); await h.player.play();
   h.audios[0].ended = true; h.audios[0].onended();
   assert.equal(h.player.state.status, 'silence');
   assert.equal(h.player.state.enabled, true);
@@ -170,7 +173,7 @@ test('natural endings leave silence, movement cannot cut it short, and the next 
 
 test('turning music off during silence cancels its wakeup; Next explicitly skips a gap', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const h = harness(); await h.player.play(); h.audios[0].onended();
+  const h = harness(); h.player.setMode('spaced'); await h.player.play(); h.audios[0].onended();
   await h.player.next(); assert.equal(h.player.state.status, 'playing');
   h.audios.at(-1).onended(); h.player.pause();
   t.mock.timers.tick(MAX_SILENCE_SECONDS * 1000 + 1000); await settle();
@@ -216,8 +219,8 @@ test('a failed next piece keeps the current piece, and a failed start is retryab
 test('seeking and pause preserve a handpicked piece from a different part of the galaxy', async () => {
   const h = harness();
   await h.player.play();
-  assert.equal(h.player.state.track.id, '14-first-light');
-  const interlude = soundtracks.find(track => track.id === '15-drift');
+  assert.equal(h.player.state.track.id, '01-beyond-daylight');
+  const interlude = soundtracks.find(track => track.id === '10-far-shore');
   await h.player.play(interlude);
   const audio = h.audios.at(-1);
   h.player.seek(57);
@@ -270,8 +273,8 @@ test('browsers without cancelAndHoldAtTime still crossfade and release the previ
   gain.setValueAtTime=v=>{gain.value=v;};
   await h.player.next();
   assert.equal(h.player.state.error,false);
-  assert.deepEqual(gain.ramps.at(-1),[0,8]);
-  t.mock.timers.tick(8100);
+  assert.deepEqual(gain.ramps.at(-1),[0,.65]);
+  t.mock.timers.tick(750);
   assert.equal(h.audios[0].paused,true);
   h.player.dispose();
 });
@@ -380,7 +383,7 @@ test('switching songs cancels a pending local buffer and a failed seek keeps the
 });
 
 test('a direct arrival starts the local theme without briefly playing the solar theme', async () => {
-  for (const [position, id] of [[solar,'14-first-light'],[core,'16-inner-adagio'],[{x:-6200,y:0,z:0},'17-across-the-arms'],[{x:-17000,y:0,z:0},'15-drift']]) {
+  for (const [position, id] of [[solar,'01-beyond-daylight'],[core,'07-well-of-light'],[{x:-6200,y:0,z:0},'04-arm-to-arm'],[{x:-17000,y:0,z:0},'10-far-shore']]) {
     const h=harness();
     h.player.updatePosition(position);
     h.player.startAutomatically(); await settle();
@@ -401,5 +404,63 @@ test('a pause during the region delay keeps the arrival but cancels the crossfad
   assert.equal(h.audios.length,1);
   await h.player.next();
   assert.equal(h.player.state.track.zone,'core');
+  h.player.dispose();
+});
+
+test('travel introduces the local theme and lets an existing transition finish on a rapid second hop', async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const h=harness(()=>.95);
+  await h.player.play();
+  h.player.updatePosition(core);
+  t.mock.timers.tick(3500); await settle();
+  assert.equal(h.player.state.track,soundtracks[6]);
+  h.player.updatePosition({x:-16000,y:0,z:0});
+  t.mock.timers.tick(5000); await settle();
+  assert.equal(h.player.state.track,soundtracks[6]);
+  assert.equal(h.audios[0].paused,false);
+  h.context.currentTime=8;
+  t.mock.timers.tick(3000); await settle();
+  assert.equal(h.audios[0].paused,true);
+  assert.equal(h.player.state.track,soundtracks[9]);
+  h.player.dispose();
+});
+
+test('manual selection is prompt and an arrival does not replace a local piece chosen by hand', async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const h=harness();
+  await h.player.play();
+  h.player.updatePosition(core);
+  await h.player.play(soundtracks[7]);
+  assert.deepEqual(h.gains[2].gain.ramps.at(-1),[1,.65]);
+  t.mock.timers.tick(750);
+  assert.equal(h.audios[0].paused,true);
+  t.mock.timers.tick(3000); await settle();
+  assert.equal(h.player.state.track,soundtracks[7]);
+  assert.equal(h.player.state.zone,'core');
+  h.player.pause();
+  await h.player.next();
+  assert.deepEqual(h.gains.at(-1).gain.ramps.at(-1),[1,.65]);
+  assert.equal(h.audios.filter(audio=>!audio.paused).length,1);
+  h.player.dispose();
+});
+
+test('album order wraps across every region without a mid-flight interruption', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const h = harness();
+  assert.equal(h.player.state.mode, 'continuous');
+  h.player.setMode('album');
+  h.player.updatePosition(core);
+  await h.player.play();
+  h.player.updatePosition(solar);
+  t.mock.timers.tick(4000);
+  await settle();
+  for (const track of soundtracks) {
+    assert.equal(h.player.state.track,track);
+    h.audios.at(-1).onended();
+    await settle();
+  }
+  assert.equal(h.player.state.track,soundtracks[0]);
+  await h.player.next();
+  assert.equal(h.player.state.track,soundtracks[1]);
   h.player.dispose();
 });

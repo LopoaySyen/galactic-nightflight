@@ -1,9 +1,10 @@
+import { dustSurveys } from './dust-surveys.ts';
 import type { ObservationMode, PointSourceSample } from './contracts.ts';
 import type { Vector3 } from '../physics/vector.ts';
 import { allExtragalacticSources, cataloguedExtragalacticSources, prepareExtragalacticSources, type PreparedExtragalacticSource } from './extragalactic-catalog.ts';
 import { prepareGalaxyPointSources, visitGalaxyPoints } from './galaxy-star-renderer.ts';
 import { solarSurveyWeight } from './solar-star.ts';
-import { atSolarOrigin, writeStarVertex, STAR_STRIDE } from './stellar-buffer.ts';
+import { SOLAR_TRACERS_PATH, atSolarOrigin, writeStarVertex, STAR_STRIDE } from './stellar-buffer.ts';
 import { openGaiaBrightStarCatalog } from './gaia-bright-star-catalog.ts';
 import { loadSkyBinary } from './sky-assets.ts';
 import { ResolvedForeground } from './resolved-foreground.ts';
@@ -22,6 +23,7 @@ export class StellarEngine {
   private galaxies: PreparedExtragalacticSource[] = [];
   private anchors: PointSourceSample[] = [];
   private includeModel = false;
+  private preparedDust?: Uint8Array;
   private preparedModel = false;
   private preparedGaia?: PointSourceSample[];
   private solar?: Promise<Float32Array<ArrayBuffer> | null>;
@@ -48,7 +50,7 @@ export class StellarEngine {
   }
 
   private async solarTracers() {
-    this.solar ??= loadSkyBinary('/data/solar-tracers-v1.bin.gz').then(data => {
+    this.solar ??= loadSkyBinary(SOLAR_TRACERS_PATH).then(data => {
       if (!data.byteLength || data.byteLength % (STAR_STRIDE * 4)) throw new Error('Incomplete stellar field');
       return new Float32Array(data);
     }).catch(() => null);
@@ -120,6 +122,12 @@ export class StellarEngine {
     const includeModel = this.includeModel;
     const infrared = mode === "near-infrared";
     const gaia = this.gaia;
+    const dust = dustSurveys();
+    if (dust !== this.preparedDust) {
+      this.foreground = new ResolvedForeground();
+      this.prepared = undefined;
+      this.preparedDust = dust;
+    }
     if (request.scrubbing && includeModel) {
       // Dragging the map can cross kiloparsecs per event. Sample the actual
       // local population at each accepted position, without waiting for the

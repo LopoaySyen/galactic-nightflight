@@ -9,10 +9,17 @@ results = []
 for track in catalog:
     filename = root / 'public' / track['src'].lstrip('/')
     scan = subprocess.run(['ffmpeg','-hide_banner','-i',str(filename),'-af',
-        'loudnorm=I=-25:TP=-3:LRA=12:print_format=json','-f','null','-'],capture_output=True,text=True,encoding='utf-8',errors='replace',check=True)
+        'loudnorm=I=-21:TP=-3:LRA=12:print_format=json','-f','null','-'],capture_output=True,text=True,encoding='utf-8',errors='replace',check=True)
     metrics, _ = json.JSONDecoder().raw_decode(scan.stderr[scan.stderr.rfind('{'):])
     loudness, peak = float(metrics['input_i']), float(metrics['input_tp'])
-    assert -27 <= loudness <= -23, (track['id'], loudness)
+    target = -21.5 if track['zone'] == 'outer' else -20.7
+    assert abs(loudness-target) <= .5, (track['id'], loudness)
+    assert filename.stat().st_size == track['byteLength'], track['id']
+    info = subprocess.check_output(['ffprobe','-v','error','-show_entries',
+        'format=duration:stream=channels,sample_rate','-of','json',str(filename)])
+    audio = json.loads(info)
+    assert abs(float(audio['format']['duration']) - track['durationSeconds']) < .06, track['id']
+    assert audio['streams'][0]['channels'] == 2 and audio['streams'][0]['sample_rate'] == '48000', track['id']
     assert peak < -2.8, (track['id'], peak)
     results.append(dict(id=track['id'],integratedLUFS=loudness,truePeakDBTP=peak,bytes=filename.stat().st_size))
 output = root/'output/audio-quality.json'

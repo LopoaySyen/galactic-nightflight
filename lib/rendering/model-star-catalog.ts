@@ -1,6 +1,6 @@
 import type { PointSourceSample } from "./contracts.ts";
 import { circularVelocityAtPosition } from "../physics/kinematics.ts";
-import { BAR_ANGLE_RADIANS, spiralArmField } from './galaxy-radiance.ts';
+import { BAR_ANGLE_RADIANS, MAX_THIN_LIGHT, spiralArmField, thinDiscLight } from './galaxy-radiance.ts';
 
 import { THIN_DISC_COUNT, THICK_DISC_COUNT, BAR_AND_BULGE_COUNT, NUCLEAR_COMPONENT_COUNT, HALO_COUNT } from "./star-population.ts";
 export { observedRenderingAnchors } from "./star-population.ts";
@@ -216,7 +216,7 @@ export const modelPopulationEmitters: readonly PointSourceSample[] = [
     const radius = Math.hypot(p.x, p.y);
     if (radius > 24000) return 0;
     return (1 - Math.exp(-((radius / 1650) ** 2))) *
-      (.76 + .42 * spiralArmField(radius, Math.atan2(p.y, p.x))) / (.76 + .42 * 1.35);
+      thinDiscLight(radius, spiralArmField(radius, Math.atan2(p.y, p.x))) / MAX_THIN_LIGHT;
   }),
   ...sampleComponent(THICK_DISC_COUNT, index => createDiscStar(index, true), p => Math.hypot(p.x, p.y) < 24000 ? 1 : 0),
   ...sampleComponent(BAR_AND_BULGE_COUNT, createBarStar, p => {

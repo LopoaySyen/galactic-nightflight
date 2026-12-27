@@ -5,7 +5,7 @@ import { gunzipSync } from 'node:zlib';
 import { GALAXY_FIELD_CACHE as config, createGalacticFieldCache } from '../lib/rendering/galaxy-field-cache.ts';
 import { sampleGalacticStellarAndDustField, sampleGalacticDustDensity, integrateGalaxyRadiance } from '../lib/rendering/galaxy-radiance.ts';
 
-const bytes = gunzipSync(await readFile(new URL('../public/data/galaxy-field-v1.bin.gz', import.meta.url)));
+const bytes = gunzipSync(await readFile(new URL('../public'+config.path, import.meta.url)));
 const cache = createGalacticFieldCache(bytes);
 const channels = ['thinDiscEmissivity', 'thickDiscEmissivity', 'barBulgeEmissivity', 'dustRelativeDensity'];
 const hybrid = position => {
@@ -15,7 +15,7 @@ const hybrid = position => {
 };
 
 test('cache loading accepts browser-decoded gzip and application/gzip hosting', async (context) => {
-  const compressed = await readFile(new URL('../public/data/galaxy-field-v1.bin.gz', import.meta.url));
+  const compressed = await readFile(new URL('../public'+config.path, import.meta.url));
   for (const [variant, body] of [['decoded', bytes], ['compressed', compressed]]) {
     context.mock.method(globalThis, 'fetch', async () => new Response(body));
     const loader = await import(`../lib/rendering/galaxy-field-cache.ts?hosting=${variant}`);

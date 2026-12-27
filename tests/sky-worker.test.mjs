@@ -1,3 +1,4 @@
+import { GALAXY_FIELD_CACHE } from '../lib/rendering/galaxy-field-cache.ts';
 import {unpackStellarField} from '../lib/rendering/stellar-buffer.ts';
 const models = ({vertices,position,timeYears}) => unpackStellarField(vertices,position,timeYears);
 import test from 'node:test';
@@ -139,7 +140,7 @@ test('cached volume refines without blurry previews and restores a previous stop
     if(cancelImmediately)worker.postMessage({cancel:true});
   });
   try{
-    const fieldData=new Uint8Array(gunzipSync(await readFile(new URL('../public/data/galaxy-field-v1.bin.gz',import.meta.url))));
+    const fieldData=new Uint8Array(gunzipSync(await readFile(new URL('../public'+GALAXY_FIELD_CACHE.path,import.meta.url))));
     worker.postMessage({fieldData},[fieldData.buffer]);
     const first={id:10,position:{x:-8277,y:0,z:0},timeYears:0,mode:'camera',grade:'observational',width:64,catalogueVersion:0,layer:'radiance'};
     const a=await request(first);
@@ -150,7 +151,7 @@ test('cached volume refines without blurry previews and restores a previous stop
     assert.equal(night[0].kind,'radiance','switching visible responses should not launch another integral');
     const {renderGalaxyAllSkyRadiancePixels,sampleGalacticDustDensity}=await import('../lib/rendering/galaxy-radiance.ts');
     const {createGalacticFieldCache}=await import('../lib/rendering/galaxy-field-cache.ts');
-    const cache=createGalacticFieldCache(new Uint8Array(gunzipSync(await readFile(new URL('../public/data/galaxy-field-v1.bin.gz',import.meta.url)))));
+    const cache=createGalacticFieldCache(new Uint8Array(gunzipSync(await readFile(new URL('../public'+GALAXY_FIELD_CACHE.path,import.meta.url)))));
     const fresh=renderGalaxyAllSkyRadiancePixels(first.position,'dark-adapted',64,32,first.grade,undefined,
       p=>({...cache.sampleStellar(p),dustRelativeDensity:sampleGalacticDustDensity(p)}));
     assert.deepEqual(night[0].pixels,fresh);

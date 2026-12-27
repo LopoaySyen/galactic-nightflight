@@ -1,11 +1,15 @@
 // Regenerate after changes to the physical field, point population or extinction.
 // Neither file includes a camera transform, atmosphere, exposure or artistic grade.
-import { writeFile } from 'node:fs/promises';
-import { gzipSync } from 'node:zlib';
+import { readFile, writeFile } from 'node:fs/promises';
+import { gzipSync, gunzipSync } from 'node:zlib';
 import { integrateGalaxyRadiance } from '../lib/rendering/galaxy-radiance.ts';
 import { prepareGalaxyPointSources } from '../lib/rendering/galaxy-star-renderer.ts';
-import { SOLAR_ORIGIN, packStarVertices } from '../lib/rendering/stellar-buffer.ts';
+import { SOLAR_TRACERS_PATH, SOLAR_ORIGIN, packStarVertices } from '../lib/rendering/stellar-buffer.ts';
 import { SOLAR_BANDS_PATH, SOLAR_WIDTH, SOLAR_HEIGHT, writeSolarRow } from '../lib/rendering/solar-radiance.ts';
+
+import { DUST_GRIDS, installDustSurveys } from '../lib/rendering/dust-surveys.ts';
+
+installDustSurveys(gunzipSync(await readFile(new URL('../public'+DUST_GRIDS.path,import.meta.url))));
 
 async function save(path, data) {
   const encoded = gzipSync(new Uint8Array(data.buffer), {level: 9});
@@ -19,7 +23,7 @@ if(!process.argv.includes('--bands-only')){
   // during the hand-off to the live model when playback begins.
   const visible = prepareGalaxyPointSources(modelPopulationEmitters,SOLAR_ORIGIN,16.5,0)
     .filter(star=>star.apparentVisualMagnitude<=13.4);
-  await save('/data/solar-tracers-v1.bin.gz',packStarVertices(visible,SOLAR_ORIGIN));
+  await save(SOLAR_TRACERS_PATH,packStarVertices(visible,SOLAR_ORIGIN));
 }
 if (!process.argv.includes('--points-only')) {
   const bands=new Uint16Array(SOLAR_WIDTH*SOLAR_HEIGHT*3);

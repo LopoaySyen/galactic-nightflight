@@ -1,3 +1,5 @@
+import { type DustSegment, surveyedDensity, dustSurveys, VISUAL_EXTINCTION_PER_PARSEC_AT_SOLAR_MIDPLANE } from './dust-surveys.ts';
+import { fluxRatioFromMagnitudeDifference } from '../physics/photometry.ts';
 import { diffuseFraction } from './stellar-luminosity.ts';
 import { lensedBackgroundDirection, type LensView } from '../physics/gravitational-lensing.ts';
 import type { Vector3 } from "../physics/vector.ts";
@@ -6,7 +8,10 @@ import { createCameraBasis } from "./projection.ts";
 
 const SOLAR_RADIUS_PARSEC = 8_277;
 export const BAR_ANGLE_RADIANS = (27 * Math.PI) / 180;
-export const VISUAL_EXTINCTION_PER_PARSEC_AT_SOLAR_MIDPLANE = 0.00072;
+export { VISUAL_EXTINCTION_PER_PARSEC_AT_SOLAR_MIDPLANE };
+// Relative to the diffuse layer's reference coefficient. This is a smooth
+// approximation, not a map of individual clouds. See resolved-foreground.md.
+export const CENTRAL_DUST = { radialSigma: 100, verticalSigma: 18, peak: 80 } as const;
 // The central channel of the simulated near-IR composite. A dust-only
 // comparison using visual luminosities, not calibrated J/H/K photometry.
 export const INFRARED_EXTINCTION_RATIO = 0.26;
@@ -26,7 +31,7 @@ export interface GalacticFieldSample {
   dustRelativeDensity: number;
 }
 
-export type GalacticFieldSampler = (positionParsec: Vector3) => GalacticFieldSample;
+export type GalacticFieldSampler = (positionParsec: Vector3, segment?: DustSegment) => GalacticFieldSample;
 
 export interface GalaxyRadianceResult {
   red: number;
@@ -54,6 +59,21 @@ export function spiralArmField(radiusParsec: number, azimuthRadians: number): nu
   return clamp(response, 0, 1.35);
 }
 
+// Keep the azimuthal light budget when concentrating young stars into
+// the existing four arms. The angular mean of four Gaussian ridges with
+// sigma 0.105 rad is 4σ/√(2π). The contrast is an illustrative optical
+// value, not a measurement of the Milky Way from outside.
+const meanArmField = 4 * .105 / Math.sqrt(2 * Math.PI);
+const meanThinLight = .76 + .42 * meanArmField;
+const armExcess = 1.35;
+export const MAX_THIN_LIGHT = meanThinLight * (1 + armExcess) / (1 + armExcess * meanArmField);
+
+export function thinDiscLight(radius: number, arms: number) {
+  const edge = clamp(Math.min(radius - 2400, 17000 - radius) / 750, 0, 1);
+  const excess = armExcess * edge * edge * (3 - 2 * edge);
+  return meanThinLight * (1 + excess * arms) / (1 + excess * meanArmField);
+}
+
 export function cloudLatticeValue(a: number, b: number, c: number) {
   let value = Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(c, 83492791);
   value = Math.imul(value ^ (value >>> 13), 1274126177);
@@ -72,9 +92,15 @@ function cloudDensityVariation(x: number, y: number, z: number): number {
     mix(mix(cloudLatticeValue(ix,iy,iz+1),cloudLatticeValue(ix+1,iy,iz+1),fx), mix(cloudLatticeValue(ix,iy+1,iz+1),cloudLatticeValue(ix+1,iy+1,iz+1),fx),fy),fz);
 }
 
-export function sampleGalacticStellarAndDustField(
-  positionParsec: Vector3,
-): GalacticFieldSample {
+export function sampleGalacticStellarAndDustField(position: Vector3, segment?: DustSegment): GalacticFieldSample {
+  const field = sampleGalacticBaseField(position);
+  field.dustRelativeDensity = surveyedDensity(position,
+    field.dustRelativeDensity + centralDustDensity(position), segment);
+  return field;
+}
+
+/** Only the analytic disc is baked into the reusable model atlas. */
+export function sampleGalacticBaseField(positionParsec: Vector3): GalacticFieldSample {
   const radiusParsec = Math.hypot(positionParsec.x, positionParsec.y);
   const absoluteZParsec = Math.abs(positionParsec.z);
   const azimuthRadians = Math.atan2(positionParsec.y, positionParsec.x);
@@ -85,7 +111,7 @@ export function sampleGalacticStellarAndDustField(
     centralHole *
     Math.exp((SOLAR_RADIUS_PARSEC - radiusParsec) / 2_600) *
     Math.exp(-absoluteZParsec / 300) *
-    (0.76 + 0.42 * spiralArms);
+    thinDiscLight(radiusParsec, spiralArms);
   const thickDiscEmissivity =
     0.085 *
     Math.exp((SOLAR_RADIUS_PARSEC - radiusParsec) / 3_600) *
@@ -110,7 +136,7 @@ export function sampleGalacticStellarAndDustField(
     1_100 / (1 + (sphericalRadiusParsec / 7.5) ** 2) ** 1.35;
   const nuclearEmissivity = nuclearDisc + nuclearCluster;
 
-  const dustRelativeDensity = sampleGalacticDustDensity(positionParsec, radiusParsec, azimuthRadians, centralHole, spiralArms);
+  const dustRelativeDensity = discDustDensity(positionParsec, radiusParsec, azimuthRadians, centralHole, spiralArms);
 
   return {
     thinDiscEmissivity,
@@ -121,8 +147,40 @@ export function sampleGalacticStellarAndDustField(
   };
 }
 
+// Molecular gas disc shape from McMillan (2017), eq. 4, table 1. Normalise
+// at the density maximum. The conversion to optical opacity is an estimate.
+// The gas disc is an azimuthal mean. Redistribute some of it into the four
+// arms with a wider Gaussian than the stellar ridge. The angular mean of
+// the periodic kernel is four times its integral over one arm / 2pi.
+const molecularArmMean = 4 * 0.105 / Math.sqrt(Math.PI);
+function molecularLayer(radius: number, z: number, arms: number, structure: number) {
+  if (z > 1000 || radius === 0) return 0;
+  const radial = Math.exp(2 * Math.sqrt(8) - 12000 / radius - radius / 1500);
+  const e = Math.exp(-z / 45);
+  const taper = clamp(Math.min(radius - 2400, 17000 - radius) / 600, 0, 1);
+  const fraction = 0.6 * taper * taper * (3 - 2 * taper);
+  const modulation = 1 + fraction * (Math.sqrt(arms) / molecularArmMean - 1);
+  return 4.3 * radial * (4 * e / ((1 + e) * (1 + e))) * modulation * (0.45 + 0.55 * structure);
+}
+
+// Evaluate below the 125 pc atlas spacing, just like the central star cluster.
+export function centralDustDensity(p: Vector3) {
+  const { radialSigma, verticalSigma, peak } = CENTRAL_DUST;
+  if (Math.abs(p.x) > 6 * radialSigma || Math.abs(p.y) > 6 * radialSigma || Math.abs(p.z) > 6 * verticalSigma) return 0;
+  return peak * Math.exp(-0.5 * ((p.x * p.x + p.y * p.y) / (radialSigma * radialSigma) +
+    p.z * p.z / (verticalSigma * verticalSigma)));
+}
+
 /** Dust-only rays must not evaluate the unrelated stellar emissivity model. */
-export function sampleGalacticDustDensity(positionParsec: Vector3,
+export function sampleGalacticDustDensity(p: Vector3, segment?: DustSegment) {
+  return surveyedDensity(p, modelDust, segment);
+}
+
+function modelDust(p: Vector3) {
+  return discDustDensity(p) + centralDustDensity(p);
+}
+
+function discDustDensity(positionParsec: Vector3,
   radiusParsec = Math.hypot(positionParsec.x, positionParsec.y),
   azimuthRadians = Math.atan2(positionParsec.y, positionParsec.x),
   centralHole = 1 - Math.exp(-((radiusParsec / 1650) ** 2)),
@@ -151,7 +209,7 @@ export function sampleGalacticDustDensity(positionParsec: Vector3,
     ? clamp(1 + 1.1 * cloudDensityVariation(positionParsec.x / 220, positionParsec.y / 220, positionParsec.z / 85)
       + 0.55 * cloudDensityVariation(positionParsec.x / 73 + 13, positionParsec.y / 73 - 7, positionParsec.z / 39), 0.12, 2.5)
     : 1;
-  return clamp(
+  return molecularLayer(radiusParsec, absoluteZParsec, spiralArms, cloudStructure) + clamp(
     dustRadialDensity * dustVerticalDensity * dustLaneStructure * cloudStructure,
     0,
     28,
@@ -183,6 +241,7 @@ export function integrateVisualExtinctionMagnitude(
   // Dust contributes only positive attenuation. Once the source is too
   // faint for this pass, the rest of the ray cannot make it visible.
   const saturation = Math.min(35, saturationMagnitude);
+  const surveyed = !!dustSurveys();
   let extinctionMagnitude = 0;
   for (let index = 0; index < boundedSegments; index += 1) {
     const distanceEndParsec = integrationLengthParsec * ((index + 1) / boundedSegments) ** 2;
@@ -194,13 +253,52 @@ export function integrateVisualExtinctionMagnitude(
       y: observerPositionParsec.y + unitDirection.y * distanceAlongRayParsec,
       z: observerPositionParsec.z + unitDirection.z * distanceAlongRayParsec,
     };
-    extinctionMagnitude +=
-      sampleGalacticDustDensity(position) *
-      VISUAL_EXTINCTION_PER_PARSEC_AT_SOLAR_MIDPLANE *
-      stepParsec;
-    if (extinctionMagnitude >= saturation) return saturation;
+    // Resolve the thin nucleus and map voxels at either end of a long
+    // sightline. The old fixed grid could skip the whole central layer.
+    const z = Math.abs(position.z) - stepParsec * Math.abs(unitDirection.z) / 2;
+    const x = Math.abs(position.x) - stepParsec / 2;
+    const y = Math.abs(position.y) - stepParsec / 2;
+    const nearCore = x < 500 && y < 500 && z < 100;
+    const nearSun = surveyed && Math.abs(position.x + SOLAR_RADIUS_PARSEC) < 1250 + stepParsec/2 && y < 1250 && z < 580;
+    const inDisc = surveyed && x < 8400 && y < 8200 && z < 640;
+    const maxStep = nearCore || nearSun ? 16 : inDisc ? 64 / (1 + 2.2 * Math.abs(unitDirection.z)) : stepParsec;
+    const count = Math.max(1, Math.ceil(stepParsec / maxStep));
+    const ds = stepParsec / count;
+    for (let i = 0; i < count; i++) {
+      if (count > 1) {
+        const s = distanceEndParsec - stepParsec + (i + 0.5) * ds;
+        position.x = observerPositionParsec.x + unitDirection.x * s;
+        position.y = observerPositionParsec.y + unitDirection.y * s;
+        position.z = observerPositionParsec.z + unitDirection.z * s;
+      }
+      extinctionMagnitude += sampleGalacticDustDensity(position) * VISUAL_EXTINCTION_PER_PARSEC_AT_SOLAR_MIDPLANE * ds;
+      if (extinctionMagnitude >= saturation) return saturation;
+    }
   }
   return extinctionMagnitude;
+}
+
+/** Cumulative transmission to hypothetical point sources along one ray.
+ * Reuse each preceding interval to keep the estimate monotone with distance,
+ * even through a narrow cloud. These fractions do not include the atmosphere.
+ */
+export function sightlineTransmission(observer: Vector3, direction: Vector3) {
+  let start = observer, lastDistance = 0, magnitude = 0;
+  return [200, 1000, 3000].map(distance => {
+    const end = {
+      x: observer.x + direction.x * distance,
+      y: observer.y + direction.y * distance,
+      z: observer.z + direction.z * distance,
+    };
+    magnitude += integrateVisualExtinctionMagnitude(start, end, Math.ceil((distance - lastDistance)/8));
+    start = end;
+    lastDistance = distance;
+    return {
+      distance,
+      visible: fluxRatioFromMagnitudeDifference(magnitude),
+      infrared: fluxRatioFromMagnitudeDifference(INFRARED_EXTINCTION_RATIO * magnitude),
+    };
+  });
 }
 
 /** Mean transmission within a uniformly emitting and absorbing segment.
@@ -252,6 +350,7 @@ export function integrateGalaxyRadiance(
   const nuclearDistanceEnd = (index: number) => !nuclearVisible || index >= NUCLEAR_RADIANCE_SEGMENTS - 1
     ? RAY_LENGTH_PARSEC
     : clamp(closest + nuclearScale * Math.sinh(nuclearStart + nuclearSpan * (index + 1) / NUCLEAR_RADIANCE_SEGMENTS), 0, RAY_LENGTH_PARSEC);
+  const segment = { direction: unitDirection, length: 0 };
   let discIndex = 0, nuclearIndex = 0;
   let discEnd = discDistanceEnd(discIndex), nuclearEnd = nuclearDistanceEnd(nuclearIndex);
 
@@ -271,7 +370,8 @@ export function integrateGalaxyRadiance(
     if (Math.hypot(position.x, position.y) > 24_000 || Math.abs(position.z) > 8_000) {
       continue;
     }
-    const field = sampleField(position);
+    segment.length = stepParsec;
+    const field = sampleField(position, segment);
     const diffuse = light === 'diffuse' ? diffuseFraction(distanceMidpointParsec) : 1;
     const thin = field.thinDiscEmissivity * diffuse;
     const thick = field.thickDiscEmissivity * diffuse;
@@ -311,6 +411,16 @@ export function integrateGalaxyRadiance(
   };
 }
 
+// A fixed response for every observer. The transfer curve acts only on
+// received light. Position belongs to the ray calculation, not the detector.
+export const CAMERA_RESPONSE = {
+  visible: 0.000105, infrared: 0.000043,
+  visibleGain: 124, infraredGain: 110,
+  // Retain faint structure in the local sky, even in coarse previews.
+  // Below this interval the near-black response stays unchanged.
+  toeStart: 0.08, toeEnd: 0.47,
+} as const;
+
 export function displayResponse(
   radiance: Pick<GalaxyRadianceResult, 'red' | 'green' | 'blue'>,
   observationMode: ObservationMode,
@@ -318,9 +428,9 @@ export function displayResponse(
 ) {
   const exposure =
     observationMode === "near-infrared"
-      ? 0.000043
+      ? CAMERA_RESPONSE.infrared
       : observationMode === "camera"
-      ? 0.000047
+      ? CAMERA_RESPONSE.visible
       : observationMode === "dark-adapted"
         ? 0.000028
         : 0.000018;
@@ -358,9 +468,11 @@ export function displayResponse(
     // With no incident light, neither profile can contribute any new colour.
     const highlights = clamp((luminance - .52) / .22, 0, 1);
     const saturation = (colourGrade === 'immersive' ? .9 : .58) * (1 - highlights*highlights*(3-2*highlights));
-    const mid = clamp((luminance - .08) / .22, 0, 1);
-    const shoulder = clamp((luminance - .30) / .28, 0, 1);
-    const gain = .43 + .65 * mid*mid*(3-2*mid) - .08 * shoulder*shoulder*(3-2*shoulder);
+    // Keep broad, low-contrast starlight below the resolved stars. The same
+    // monotone response is used at every site, with no camera-facing mask.
+    const { toeStart, toeEnd } = CAMERA_RESPONSE;
+    const mid = clamp((luminance - toeStart) / (toeEnd - toeStart), 0, 1);
+    const gain = .22 + .78 * mid*mid*(3-2*mid);
     red = clamp(gain * (luminance + saturation * (red - luminance)), 0, 1);
     green = clamp(gain * (luminance + saturation * (green - luminance)), 0, 1);
     blue = clamp(gain * (luminance + saturation * (blue - luminance)), 0, 1);
@@ -389,9 +501,9 @@ export function galaxyPixelWriter(pixels: Uint8ClampedArray, observationMode: Ob
         : [0, 1, 2];
   const displayGain =
     observationMode === "near-infrared"
-      ? 188
+      ? CAMERA_RESPONSE.infraredGain
       : observationMode === "camera"
-        ? 190
+        ? CAMERA_RESPONSE.visibleGain
         : observationMode === "dark-adapted"
           ? 135
           : 105;

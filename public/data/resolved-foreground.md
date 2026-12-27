@@ -10,7 +10,7 @@
 | 仅用星表 | 关闭统计星点和统计星系，允许完整的 Gaia 明亮样本参与筛选。远离太阳时，参与计算的星表记录可能更多，但大部分太暗，或集中在太阳所在的方向。 |
 | 全天星点样本 | 当前一轮计算保留的全天候选星点。镜头视场、星等阈值、大气和地形还会影响画面中能看到的数量。可搜索的目录记录另行统计。 |
 
-两种模式都保留由辐射和消光共同计算的银河光带。暗带来自模型中尘埃对星光的衰减。小尺度尘埃分布未经逐云团测绘。近红外视图使用假彩色，三个通道分别采用可见光消光的 \(0.16\)、\(0.26\)、\(0.43\) 倍。星点和星系沿用光学光度，按中间通道估算衰减。星表的参考亮度已计入朝向太阳的消光，换视点时程序先扣除这段模型消光，再加入新视线的消光。近红外等效星等用于比较尘埃遮挡，不具备实测红外星等的精度。
+两种模式都保留由辐射和消光共同计算的银河光带。暗带来自尘埃对背景星光的衰减。太阳附近与内银盘采用[两份巡天重建](dust-surveys.md)，空缺处使用空间模型。无法逐一定位小尺度云团。近红外视图使用假彩色，三个通道分别采用可见光消光的 \(0.16\)、\(0.26\)、\(0.43\) 倍。星点和星系沿用光学光度，按中间通道估算衰减。星表的参考亮度已计入朝向太阳的消光，换视点时程序先扣除这段模型消光，再加入新视线的消光。近红外等效星等用于比较尘埃遮挡，不具备实测红外星等的精度。
 
 ## 近景恒星
 
@@ -42,6 +42,6 @@ f_i = \frac{N_i\,10^{0.4(4.82-M_{V,i})}}{(4\pi/3)\,20^3\,0.056}.
 
 ## Reading the foreground
 
-**With model** combines catalogue anchors with Galactic tracers and a volume sample around your viewpoint. The local survey fades with distance from the moving Sun. **Catalogue only** selects from the full bright sample and disables simulated stars and galaxies. Both modes retain modelled diffuse light. All-sky counts are candidates before field-of-view, visibility and horizon cuts.
+**With model** combines catalogue anchors with Galactic tracers and a volume sample around your viewpoint. The local survey fades with distance from the moving Sun. **Catalogue only** selects from the full bright sample and disables simulated stars and galaxies. Both modes retain the diffuse light calculation. [Two dust maps](dust-surveys.md) constrain the local volume and inner disc. A model fills the gaps. All-sky counts are candidates before field-of-view, visibility and horizon cuts.
 
 The table gives the central absolute magnitude, local count per 20 pc sphere and sampling radius in pc. The first four bins follow [Flynn et al. (2006), Table 3](https://arxiv.org/pdf/astro-ph/0608193#page=3). The last three use volume-scaled counts from the bundled bright and nearby catalogues. Density scaling away from the solar neighbourhood is approximate. Stable spatial cells preserve parallax. The model deducts expected foreground light from the diffuse component and integrates dust along each sight line. It does not identify individual remote stars or clouds. The false-colour infrared view keeps optical luminosities and reduces interstellar extinction for stars and galaxies to 0.26 of the model optical value. The readout is a dust comparison, not calibrated infrared photometry. Long-term stellar motion uses linear extrapolation.

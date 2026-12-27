@@ -1,11 +1,52 @@
 import {lightShares} from './stellar-luminosity.ts';
+import { DUST_GRIDS } from "./dust-surveys.ts";
 import { GALAXY_FIELD_CACHE as cache } from "./galaxy-field-cache.ts";
-import { INFRARED_EXTINCTION_RATIO, NUCLEAR_RADIANCE_SEGMENTS, RADIANCE_SEGMENTS, RAY_LENGTH_PARSEC } from "./galaxy-radiance.ts";
+import { CAMERA_RESPONSE, CENTRAL_DUST, VISUAL_EXTINCTION_PER_PARSEC_AT_SOLAR_MIDPLANE, INFRARED_EXTINCTION_RATIO, NUCLEAR_RADIANCE_SEGMENTS, RADIANCE_SEGMENTS, RAY_LENGTH_PARSEC } from "./galaxy-radiance.ts";
+
+// A single two-channel atlas packs slices of both surveys. Sample at texel
+// centres and interpolate before decoding, as in dust-surveys.ts.
+function surveyShader(name: string, grid: typeof DUST_GRIDS.local) {
+  const [nx, ny] = grid.shape;
+  const columns = Math.floor(DUST_GRIDS.width / nx).toFixed(1);
+  const floats = (a: number[]) => a.map(x=>x.toFixed(1)).join(',');
+  return `
+vec2 ${name}Slice(vec2 xy, float k) {
+  vec2 tile = vec2(mod(k, ${columns}), floor(k / ${columns}));
+  vec2 uv = tile * vec2(${nx}.0, ${ny}.0) + vec2(0.5, ${grid.row}.5) + xy;
+  return texture2D(dustAtlas, uv / vec2(${DUST_GRIDS.width}.0, ${DUST_GRIDS.height}.0)).ra;
+}
+float ${name}(vec3 p, float model) {
+  vec3 q = (p - vec3(${floats(grid.origin)})) / vec3(${floats(grid.step)});
+  if (any(lessThan(q, vec3(0.0))) || any(greaterThanEqual(q, vec3(${floats(grid.shape.map(n=>n-1))})))) return model;
+  float k = floor(q.z);
+  vec2 pair = mix(${name}Slice(q.xy, k), ${name}Slice(q.xy, k+1.0), q.z - k);
+  return mix(model, pair.x * pair.x * ${(DUST_GRIDS.maxMagnitudePerParsec / VISUAL_EXTINCTION_PER_PARSEC_AT_SOLAR_MIDPLANE).toFixed(9)}, pair.y);
+}`;
+}
 
 // The atlas stores a fixed Galactic volume, never a screenshot from a viewpoint.
 // Keep transfer, ray steps and display response aligned with galaxy-radiance.ts.
 export const galaxyVolumeShader = `
 uniform sampler2D fieldAtlas;
+uniform sampler2D dustAtlas;
+${surveyShader('innerDust', DUST_GRIDS.inner)}
+${surveyShader('localDust', DUST_GRIDS.local)}
+float surveyDust(vec3 p, float model, vec3 direction, float span) {
+  float h = span * 0.5;
+  if (abs(p.z) > 640.0 + h * abs(direction.z) || abs(p.y) > 8192.0+h ||
+      p.x < -9557.0-h || p.x > 4500.0+h) return model;
+  bool nearby = abs(p.x + 8277.0) < 1248.0+h && abs(p.y) < 1248.0+h;
+  float ds = nearby ? 12.0 : 56.0 / (1.0 + 2.0 * abs(direction.z));
+  float n = clamp(ceil(span / ds), 1.0, 32.0);
+  if (n == 1.0) return localDust(p, innerDust(p, model));
+  float sum = 0.0;
+  for (int i = 0; i < 32; i++) {
+    if (float(i) >= n) break;
+    vec3 q = p + direction * ((float(i) + 0.5) * span / n - h);
+    sum += localDust(q, innerDust(q, model));
+  }
+  return sum / n;
+}
 uniform float fieldReady, observation, immersive;
 uniform vec3 observerPosition;
 const vec2 atlasSize = vec2(${cache.width.toFixed(1)}, ${cache.height.toFixed(1)});
@@ -87,13 +128,16 @@ vec3 cachedGalaxy(vec3 direction) {
       + 1100.0 / pow(1.0 + dot(p,p) / 56.25, 1.35);
     vec3 emission = field.x * vec3(0.82,0.98,1.2)
       + field.y * vec3(1.12,0.96,0.72) + (field.z + nuclear) * vec3(1.14,0.98,0.76);
-    vec3 opticalStep = field.w * (0.00072 / 1.085736) * stepLength * absorption;
+    // The central layer is narrower than a field texel.
+    vec3 dustPosition = p / vec3(${CENTRAL_DUST.radialSigma.toFixed(1)},${CENTRAL_DUST.radialSigma.toFixed(1)},${CENTRAL_DUST.verticalSigma.toFixed(1)});
+    float centralDust = ${CENTRAL_DUST.peak.toFixed(1)} * exp(-0.5 * dot(dustPosition,dustPosition));
+    vec3 opticalStep = surveyDust(p, field.w + centralDust, direction, stepLength) * (${VISUAL_EXTINCTION_PER_PARSEC_AT_SOLAR_MIDPLANE} / 1.085736) * stepLength * absorption;
     vec3 segmentMean = (1.0 - exp(-max(opticalStep,vec3(0.0001)))) / max(opticalStep,vec3(0.0001));
     radiance += emission * exp(-opticalDepth) * stepLength * segmentMean;
     opticalDepth += opticalStep;
   }
-  float gain = observation > 2.5 ? 188.0 : observation > 1.5 ? 190.0 : observation > 0.5 ? 135.0 : 105.0;
-  float exposureScale = observation > 2.5 ? 0.000043 : observation > 1.5 ? 0.000047 : observation > 0.5 ? 0.000028 : 0.000018;
+  float gain = observation > 2.5 ? ${CAMERA_RESPONSE.infraredGain.toFixed(1)} : observation > 1.5 ? ${CAMERA_RESPONSE.visibleGain.toFixed(1)} : observation > 0.5 ? 135.0 : 105.0;
+  float exposureScale = observation > 2.5 ? ${CAMERA_RESPONSE.infrared} : observation > 1.5 ? ${CAMERA_RESPONSE.visible} : observation > 0.5 ? 0.000028 : 0.000018;
   float blackPoint = observation > 2.5 ? 0.008 : observation > 1.5 ? 0.006 : observation > 0.5 ? 0.004 : 0.003;
   vec3 colour;
   if (observation > 1.5) {
@@ -110,7 +154,7 @@ vec3 cachedGalaxy(vec3 direction) {
   if (observation > 1.5 && observation < 2.5) {
     float luminance = dot(colour,vec3(0.24,0.66,0.1));
     float saturation = mix(0.58,0.9,immersive)*(1.0-smoothstep(0.52,0.74,luminance));
-    float toe = 0.43 + 0.65*smoothstep(0.08,0.30,luminance)-0.08*smoothstep(0.30,0.58,luminance);
+    float toe = 0.22 + 0.78*smoothstep(${CAMERA_RESPONSE.toeStart}, ${CAMERA_RESPONSE.toeEnd}, luminance);
     colour = clamp(toe * (luminance + saturation * (colour-luminance)),0.0,1.0);
   }
   if (observation > 2.5) {

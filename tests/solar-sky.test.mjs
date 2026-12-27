@@ -3,11 +3,15 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { SOLAR_BANDS_PATH, decodeSolarBands, solarRadianceAt, SOLAR_WIDTH, SOLAR_HEIGHT } from '../lib/rendering/solar-radiance.ts';
-import { SOLAR_ORIGIN, packStarVertices, atSolarOrigin } from '../lib/rendering/stellar-buffer.ts';
+import { SOLAR_ORIGIN, packStarVertices, SOLAR_TRACERS_PATH, atSolarOrigin } from '../lib/rendering/stellar-buffer.ts';
 import { displayResponse, integrateGalaxyRadiance } from '../lib/rendering/galaxy-radiance.ts';
 import { prepareGalaxyPointSources } from '../lib/rendering/galaxy-star-renderer.ts';
 import { StellarEngine } from '../lib/rendering/stellar-engine.ts';
 import { applyAtmosphereToViewPixels } from '../lib/rendering/planet-atmosphere.ts';
+
+import { DUST_GRIDS, installDustSurveys } from '../lib/rendering/dust-surveys.ts';
+
+installDustSurveys(new Uint8Array(await asset(DUST_GRIDS.path)));
 
 async function asset(path) {
   const bytes = gunzipSync(await readFile(new URL('../public'+path,import.meta.url)));
@@ -33,8 +37,12 @@ test('packed epoch stars reproduce all visible model sources including one magni
   const {modelPopulationEmitters} = await import('../lib/rendering/model-star-catalog.ts');
   const live = prepareGalaxyPointSources(modelPopulationEmitters,SOLAR_ORIGIN,13.4,0)
     .filter(star=>star.apparentVisualMagnitude<=13.4);
-  assert.ok(live.length>9000);
-  const packed = new Float32Array(await asset('/data/solar-tracers-v1.bin.gz'));
+  // This is the simulated tail alone. Gaia and the bright-star catalogue
+  // are loaded separately. Pin both sides of the actual 12.4 magnitude cut.
+  const visible = live.filter(star=>star.apparentVisualMagnitude<=12.4);
+  assert.equal(visible.length,3543);
+  assert.equal(live.length-visible.length,2512);
+  const packed = new Float32Array(await asset(SOLAR_TRACERS_PATH));
   assert.deepEqual(packed,packStarVertices(live,SOLAR_ORIGIN));
 
   // Node workers have no HTTP assets. This also checks the dynamic fallback
