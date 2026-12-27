@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { SOLAR_BANDS_PATH, decodeSolarBands, solarRadianceAt, SOLAR_WIDTH, SOLAR_HEIGHT } from '../lib/rendering/solar-radiance.ts';
 import { SOLAR_ORIGIN, packStarVertices, SOLAR_TRACERS_PATH, atSolarOrigin } from '../lib/rendering/stellar-buffer.ts';
-import { displayResponse, integrateGalaxyRadiance } from '../lib/rendering/galaxy-radiance.ts';
+import { galaxyPixelWriter, displayResponse, integrateGalaxyRadiance } from '../lib/rendering/galaxy-radiance.ts';
 import { prepareGalaxyPointSources } from '../lib/rendering/galaxy-star-renderer.ts';
 import { StellarEngine } from '../lib/rendering/stellar-engine.ts';
 import { applyAtmosphereToViewPixels } from '../lib/rendering/planet-atmosphere.ts';
@@ -116,4 +116,33 @@ test('daylight brightens a long atmospheric path while a dark horizon stays dark
   assert.ok(sample(3,-20)[0]<3);
   assert.ok(sample(82,-6)[2]>sample(82,-12)[2] && sample(82,-12)[2]>sample(82,-18)[2]);
   assert.equal(sample(3,35,'space')[0],0);
+});
+
+test('switching colour profiles changes low-contrast camera light without lifting black or changing other bands',()=>{
+  const rgb=(source,grade,band='camera')=>{
+    const target=new Uint8ClampedArray(4);
+    galaxyPixelWriter(target,band,grade)(0,source);
+    return [...target.slice(0,3)];
+  };
+  const empty={red:0,green:0,blue:0};
+  const light={red:5100,green:3700,blue:2200};
+  assert.deepEqual(rgb(empty,'immersive'),rgb(empty,'observational'));
+  for(const band of ['naked-eye','dark-adapted','near-infrared']) {
+    assert.deepEqual(rgb(light,'immersive',band),rgb(light,'observational',band));
+  }
+  const a=rgb(light,'observational'), b=rgb(light,'immersive');
+  assert.ok(b[1]<a[1]-5);
+  // Colour separates in midtones, while the fainter patch stays dark.
+  const midtone={red:10200,green:7400,blue:4400};
+  const neutral=rgb(midtone,'observational'), vivid=rgb(midtone,'immersive');
+  assert.ok(vivid[0]-vivid[2]>neutral[0]-neutral[2]+5);
+  for(const grade of ['observational','immersive']) {
+    let previous=0;
+    for(let n=0;n<100000;n+=100) {
+      const [r,g,b]=rgb({red:n,green:n,blue:n},grade);
+      const sum=r+g+b;
+      assert.ok(sum>=previous-1, 'no false brightness reversals');
+      previous=sum;
+    }
+  }
 });

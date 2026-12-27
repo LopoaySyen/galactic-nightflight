@@ -1,7 +1,7 @@
 {
-  "path": "/data/dust-surveys-v1.bin.gz",
+  "path": "/data/dust-surveys-v2.bin.gz",
   "width": 2048,
-  "height": 3008,
+  "height": 4064,
   "maxMagnitudePerParsec": 0.25,
   "inner": {
     "shape": [256, 256, 64],
@@ -14,5 +14,11 @@
     "origin": [-9557, -1280, -576],
     "step": [16, 16, 16],
     "row": 2048
+  },
+  "clouds": {
+    "shape": [64, 352, 96],
+    "origin": [-192, -96, -48],
+    "step": [6, 1, 1],
+    "row": 3008
   }
 }

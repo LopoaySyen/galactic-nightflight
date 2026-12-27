@@ -134,3 +134,23 @@ test('the all-sky integrator resolves thin foreground layers with the same physi
     assert.ok(ir.green>visible.green);
   }
 });
+
+test('the nuclear map is local to individual cloud apertures and differentiates adjacent sightlines',()=>{
+  installDustSurveys(data);
+  // Component 1 and the denser Sgr B2 direction, projected from the
+  // catalogue. Check against empty space off the plane at the same depth.
+  for (const p of [{x:-44,y:-67,z:0},{x:-23,y:105,z:3}]) {
+    const outside={...p,z:30};
+    assert.ok(surveyedDensity(p,0)>100);
+    assert.ok(surveyedDensity(outside,0)<.1);
+    assert.equal(dustCoverage(p,direction(0,0),8).clouds,true);
+    assert.equal(dustCoverage(outside,direction(0,0),8).clouds,false);
+  }
+  assert.equal(surveyedDensity(centre,0),0);
+  const site={x:-454.8,y:0,z:0};
+  const magnitude=av(site,centre,256);
+  assert.ok(magnitude>6 && magnitude<7);
+  assert.ok(Math.abs(magnitude-av(site,centre,2048))<.015);
+  assert.ok(av({x:-20,y:0,z:0},centre,256)<magnitude/4);
+  assert.ok(av(sun,centre,4200)>magnitude*3);
+});

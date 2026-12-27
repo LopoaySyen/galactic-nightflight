@@ -6,9 +6,9 @@ import {projectDirectionPerspective} from '../lib/rendering/projection.ts';
 import {modelPopulationEmitters,observedRenderingAnchors} from '../lib/rendering/model-star-catalog.ts';
 import {parseGaiaBrightStarCatalog} from '../lib/rendering/gaia-bright-star-catalog.ts';
 import {parseObservedBrightStarCatalog} from '../lib/rendering/observed-star-catalog.ts';
-import {prepareGalaxyPointSources,projectPreparedGalaxyPointSources} from '../lib/rendering/galaxy-star-renderer.ts';
+import {visitGalaxyPoints,prepareGalaxyPointSources,projectPreparedGalaxyPointSources} from '../lib/rendering/galaxy-star-renderer.ts';
 import {enclosedDarkMatterMass,galacticAcceleration,galacticCircularSpeed} from '../lib/physics/galactic-gravity.ts';
-import {lensView,lensedPointImages,lensedBackgroundDirection,einsteinAngleRadians} from '../lib/physics/gravitational-lensing.ts';
+import {usesOrbitTable,lensView,lensedPointImages,lensedBackgroundDirection,einsteinAngleRadians} from '../lib/physics/gravitational-lensing.ts';
 import {compactObjects} from '../lib/rendering/compact-object-catalog.ts';
 import {deepSkyTargetsById} from '../lib/rendering/sky-object-catalog.ts';
 import {buildSkySearchIndex,searchSkyObjects} from '../lib/rendering/sky-search.ts';
@@ -108,4 +108,23 @@ test('both lensed star images remain selectable at their displayed directions',(
     const again=projectDirectionPerspective(image.skyDirection,camera,1200,700);
     assert.ok(Math.abs(again.canvasX-image.canvasX)<1e-8);
   }
+});
+
+test('a nearby lens keeps faint stars within its magnifying cone without saturating the full sky',()=>{
+  const eye={x:.1,y:0,z:0};
+  const lens=lensView(compactObjects[0],eye);
+  assert.ok(!usesOrbitTable(lens));
+  assert.ok(usesOrbitTable(lensView(compactObjects[0],{x:.0001,y:0,z:0})));
+  const theta=einsteinAngleRadians(compactObjects[0].massSolar,lens.distance,10);
+  const direction=normalizeVector({x:-1,y:theta*.01,z:0});
+  const images=lensedPointImages(direction,10,lens);
+  assert.equal(images.length,2);
+  assert.ok(images[0].magnification>40);
+  const star=(id,x,y,mag)=>({id,positionParsec:{x,y,z:0},absoluteVisualMagnitude:mag,
+    effectiveTemperatureKelvin:5100,role:'model-population-tracer'});
+  const emitted=[];
+  visitGalaxyPoints([star('aligned',-9.9,10*theta*.01,14),star('off-axis',.1,10,14),
+    star('ordinary',.1,10,9),star('foreground',.05,0,26)],eye,0,13.4,13.4,
+    star=>emitted.push(star.id),'camera',lens);
+  assert.deepEqual(emitted,['aligned','ordinary']);
 });

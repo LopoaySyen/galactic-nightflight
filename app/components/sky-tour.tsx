@@ -57,7 +57,7 @@ export function SkyTour({ index, paused, ready, failed, onPause, onSelect, onExi
         <FlightIcon name="down" size={14}/>
       </button>
       <h2>{station.name[language]}</h2>
-      <p>{failed ? (en ? 'Image unavailable. Choose another stop.' : '影像未能载入，请切换到其他站点。') : ready ? station.note[language] : (en ? 'Loading photograph…' : '正在载入观测影像…')}</p>
+      <p>{failed ? <span className="photo-state">{en?'Photograph unavailable':'观测照片加载失败'}<button type="button" onClick={()=>onSelect(index)}>{en?'Retry':'重试'}</button></span> : ready ? station.note[language] : (en ? 'Loading photograph…' : '正在载入观测影像…')}</p>
       <a href={station.image.sourcePage} target="_blank" rel="noreferrer">{en ? 'Earth-view photo' : '地球视角影像'} · {station.image.creditShort} ↗</a>
     </div>
     <div className="tour-console">

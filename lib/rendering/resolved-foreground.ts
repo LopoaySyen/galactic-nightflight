@@ -5,6 +5,8 @@ import {cloudLatticeValue, extinctionRatio, sampleGalacticDustDensity, sampleGal
   VISUAL_EXTINCTION_PER_PARSEC_AT_SOLAR_MIDPLANE} from './galaxy-radiance.ts';
 import {benchmarkLinearRgbFromTemperature} from './spectrum.ts';
 import {SOLAR_ORIGIN, STAR_STRIDE, writeStarVertex} from './stellar-buffer.ts';
+import { CENTRAL_BLACK_HOLE_MASS, GRAVITATIONAL_CONSTANT_PC } from '../physics/galactic-gravity.ts';
+import { nucleus, clusterShell, resolvedClusterShare } from './nuclear-bulge.ts';
 import {bands, sphere20, smooth} from './stellar-luminosity.ts';
 
 function localDensity(p:Vector3) {
@@ -16,18 +18,23 @@ const referenceDensity = localDensity(SOLAR_ORIGIN);
 // Cache nodes of the same dust field on a fixed 16 pc lattice for the short,
 // overlapping foreground rays. Linear interpolation avoids cell boundaries
 // in the column when moving. The long-distance tracers keep their full rays.
-const spacing = 16;
-const side = 2 * Math.ceil(bands[0][4] / spacing) + 2;
-const plane = side * side;
 const mix = (a:number,b:number,t:number) => a + t*(b-a);
 
 class NearbyDust {
-  private grid = new Float32Array(plane * side).fill(-1);
+  private side: number;
+  private spacing: number;
+  private grid: Float32Array;
+  constructor(spacing: number, radius: number) {
+    this.spacing = spacing;
+    this.side = 2 * Math.ceil(radius / spacing) + 2;
+    this.grid = new Float32Array(this.side ** 3).fill(-1);
+  }
   private x = NaN;
   private y = NaN;
   private z = NaN;
 
   move(p:Vector3) {
+    const {spacing, side} = this;
     const x = Math.floor(p.x / spacing) - side/2 + 1;
     const y = Math.floor(p.y / spacing) - side/2 + 1;
     const z = Math.floor(p.z / spacing) - side/2 + 1;
@@ -38,6 +45,7 @@ class NearbyDust {
 
   private node(i:number) {
     if (this.grid[i] < 0) {
+      const {spacing, side} = this, plane = side * side;
       this.grid[i] = sampleGalacticDustDensity({
         x:(this.x + i % side) * spacing,
         y:(this.y + Math.floor(i / side) % side) * spacing,
@@ -48,11 +56,13 @@ class NearbyDust {
   }
 
   private layer(i:number, fx:number, fy:number) {
+    const side = this.side;
     return mix(mix(this.node(i), this.node(i+1), fx),
       mix(this.node(i+side), this.node(i+side+1), fx), fy);
   }
 
   extinction(p:Vector3,dx:number,dy:number,dz:number,distance:number) {
+    const {spacing, side} = this, plane = side * side;
     const steps = Math.ceil(distance / spacing);
     let column = 0;
     for (let j = 0; j < steps; j++) {
@@ -75,7 +85,8 @@ const rotation = (x:number,y:number) => speed / Math.sqrt(core*core + x*x + y*y)
 const sample = (i:number,j:number,k:number) => (1+cloudLatticeValue(i,j,k))*.5;
 
 export class ResolvedForeground {
-  private dust = new NearbyDust();
+  private dust = new NearbyDust(16, bands[0][4]);
+  private nuclearDust?: NearbyDust;
 
   // Append to the reusable worker buffer. The cell coordinates, population,
   // colour and velocity are independent of view direction and frame number.
@@ -141,6 +152,54 @@ export class ResolvedForeground {
         }
       }
     }
+    if (Math.hypot(observer.x, observer.y, observer.z) < clusterShell.radius + clusterShell.far) {
+      const dust = this.nuclearDust ??= new NearbyDust(3, clusterShell.far);
+      dust.move(observer);
+      if (buffer.length < (count + clusterSamples) * STAR_STRIDE) {
+        const next = new Float32Array((count + clusterSamples) * STAR_STRIDE);
+        next.set(buffer.subarray(0, count*STAR_STRIDE));
+        buffer = next;
+      }
+      count = appendCluster(buffer, count, observer, dt, ratio, dust);
+    }
     return {buffer,count};
   }
+}
+
+// A fixed sample of the Plummer component. No camera-relative particles.
+// Circular motion in the spherically averaged potential preserves the radial
+// distribution at long times. Flatten the sample along z after rotation.
+const clusterSamples = 49_152;
+function appendCluster(buffer: Float32Array, count: number, eye: Vector3, dt: number, ratio: number, dust: NearbyDust) {
+  const { halfLight, flattening, clusterMass } = nucleus;
+  const { radius, far } = clusterShell;
+  const massCut = (1 + (halfLight / radius) ** 2) ** -1.5;
+  for (let i = 1; i <= clusterSamples; i++) {
+    const mass = (i - .5) * massCut / clusterSamples;
+    const r = halfLight / Math.sqrt(mass ** (-2/3) - 1);
+    const v = Math.sqrt(GRAVITATIONAL_CONSTANT_PC * (CENTRAL_BLACK_HOLE_MASS + clusterMass * mass) / r);
+    const node = sample(i,1,2) * 2*Math.PI;
+    const c = Math.cos(node), s = Math.sin(node);
+    const mu = cloudLatticeValue(i,2,3), sinTilt = Math.sqrt(1 - mu*mu);
+    const phase = sample(i,3,4) * 2*Math.PI + dt*v/r;
+    const cos = Math.cos(phase), sin = Math.sin(phase);
+    const x = r*(c*cos - s*mu*sin), y = r*(s*cos + c*mu*sin), z = r*flattening*sinTilt*sin;
+    const dx = x-eye.x, dy = y-eye.y, dz = z-eye.z, d = Math.sqrt(dx*dx + dy*dy + dz*dz);
+    if (d >= far || d < 1e-8) continue;
+    const rank = sample(i,4,5), giant = rank < .025;
+    const mv = giant ? -1 + 135*rank : 3.1 + 7.4 * Math.sqrt(rank);
+    const absolute = mv - 2.5 * Math.log10(resolvedClusterShare(d));
+    const apparent = absolute + 5 * Math.log10(d/10);
+    if (apparent > 13.4) continue;
+    const extinction = ratio * dust.extinction(eye,dx,dy,dz,d);
+    if (apparent + extinction > 13.4) continue;
+    const kelvin = (giant ? 4500 : 8200 - 420*mv) + 580 * cloudLatticeValue(i,5,6);
+    const rgb = benchmarkLinearRgbFromTemperature(Math.round(kelvin/50)*50);
+    const red = rgb[0]*(1+.32*extinction/6), green = rgb[1]*(1-.08*extinction/6);
+    const blue = Math.max(0,rgb[2]*(1-.58*extinction/6)), norm = Math.max(red,green,blue);
+    writeStarVertex(buffer, count++, node, {x,y,z}, eye,
+      {x:-v*(c*sin+s*mu*cos), y:v*(c*mu*cos-s*sin), z:v*flattening*sinTilt*cos},
+      absolute+extinction, [red/norm,green/norm,blue/norm]);
+  }
+  return count;
 }

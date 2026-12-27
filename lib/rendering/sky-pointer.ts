@@ -1,3 +1,4 @@
+import { minFieldDegrees, maxFieldDegrees } from './projection.ts';
 export interface SkyPointerInput {
   pointerId:number;pointerType:string;clientX:number;clientY:number;buttons:number;button?:number;isPrimary?:boolean;
 }
@@ -55,5 +56,5 @@ export function createSkyPointerController(threshold=5) {
 /** Scale the projected image, even when the field is very wide. */
 export function zoomField(degrees: number, scale: number) {
   const field = Math.atan(Math.tan(degrees*Math.PI/360)*scale)*360/Math.PI;
-  return Math.min(140,Math.max(.03,field));
+  return Math.min(maxFieldDegrees,Math.max(minFieldDegrees,field));
 }

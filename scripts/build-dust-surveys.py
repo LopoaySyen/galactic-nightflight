@@ -1,15 +1,17 @@
-"""Make the shared CPU/WebGL dust volume from two published surveys.
+"""Make the shared CPU/WebGL dust volume from surveys and a CMZ cloud catalogue.
 
 Run with a local copy of each source, see public/data/dust-surveys.md.
 The large FITS image is read through a memory map. No survey requests at runtime.
 """
 import argparse
+import csv
 import gzip
 import json
 from pathlib import Path
 
 import numpy as np
 from astropy.io import fits
+from astropy.wcs import WCS
 from astropy import units as u
 from astropy_healpix import HEALPix
 from scipy.ndimage import map_coordinates, gaussian_filter
@@ -155,15 +157,75 @@ def local_volume(atlas, hdus):
         encode(tile, extinction, w)
 
 
+def cloud_volume(atlas, nh2_path):
+    """Project Feng et al.'s column-density contrasts inside CMZ apertures.
+
+    The input is a 2-D column, not a depth measurement. Keep one dominant
+    velocity mask per Walker III / Lipman V cloud, with an estimated depth
+    x0. A contrast can redistribute a cloud's opacity, never add another
+    dust screen. Where there is no coverage use the round profile alone.
+    """
+    field, header = fits.getdata(nh2_path, header=True)
+    # The released 8.5 arcsec data use the non-standard nine-character
+    # GLON--TAN / GLAT--TAN. Preserve the TAN projection and reference point.
+    for k in ('CTYPE1', 'CTYPE2'):
+        header[k] = header[k].replace('--TAN', '-TAN')
+    wcs = WCS(header).celestial
+    # Match the footprint of a 1 pc output cell before downsampling.
+    pc_per_pixel = np.deg2rad(abs(header['CDELT2'])) * -SUN_X
+    field = gaussian_filter(field, 1 / (2.355 * pc_per_pixel))
+    if not np.isfinite(field).all():
+        raise ValueError('This builder expects the complete Feng et al. column-density product')
+
+    grid = GRID['clouds']
+    nx, ny, nz = grid['shape']
+    x, y, z = [start + np.arange(n)*step for n, start, step in
+               zip(grid['shape'], grid['origin'], grid['step'])]
+    yy, zz = np.meshgrid(y, z)
+    loss = np.zeros((nz, ny, nx))
+    with (ROOT / 'scripts/assets/cmz-clouds.csv').open(encoding='utf-8-sig') as f:
+        clouds = list(csv.DictReader(f))
+    for c in clouds:
+        x0 = float(c['los_pc'])
+        d = x0 - SUN_X
+        # The catalogue origin of Sgr A* is l=-.056 deg, b=-.046 deg.
+        y0 = d * np.tan(np.deg2rad(float(c['l_deg']) + .056))
+        z0 = d * np.tan(np.deg2rad(float(c['b_deg']) + .046))
+        radius = float(c['r_eff_pc'])
+        # Equal projected area: 2 pi sigma^2 = pi R_eff^2.
+        width = max(1.2, radius / np.sqrt(2))
+        depth = max(6., width)
+        aperture = np.exp(-.5 * ((yy-y0)**2 + (zz-z0)**2) / width**2)
+        lon = np.rad2deg(np.arctan2(yy, d)) - .056
+        lat = np.rad2deg(np.arctan2(zz, np.hypot(d, yy))) - .046
+        px, py = wcs.all_world2pix(lon, lat, 0)
+        edge = np.minimum.reduce([px, py, field.shape[1]-1-px, field.shape[0]-1-py])
+        mask = smooth(edge*pc_per_pixel, 0, 5)
+        if (mask*aperture).sum() > .05*aperture.sum():
+            # Relative substructure, not N(H2) converted to visual extinction.
+            column = map_coordinates(field, [py, px], order=1, mode='nearest')
+            mean = np.average(column, weights=mask*aperture)
+            shape = aperture * (1 + mask * np.clip(column / mean - 1, -.92, 1.5))
+            aperture = shape * (aperture.sum()/shape.sum())
+        # The unresolved effective column integrates to the same amount as
+        # a round reference cloud with 3 mag on axis. Clip on the voxel scale.
+        profile = np.exp(-.5*((x-x0)/depth)**2)/(np.sqrt(2*np.pi)*depth)
+        loss += 3. * aperture[:,:,None] * profile
+    for k,(tile, _, _, _) in enumerate(slices(atlas, 'clouds')):
+        encode(tile, loss[k], 1.)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('marshall', type=Path)
     parser.add_argument('edenhofer', type=Path)
+    parser.add_argument('nh2', type=Path)
     args = parser.parse_args()
     atlas = np.zeros((GRID['height'], GRID['width'], 2), dtype=np.uint8)
     inner_volume(atlas, args.marshall)
     with fits.open(args.edenhofer, memmap=True) as hdus:
         local_volume(atlas, hdus)
+    cloud_volume(atlas, args.nh2)
     out = ROOT / 'public' / GRID['path'].lstrip('/')
     out.write_bytes(gzip.compress(atlas.tobytes(), compresslevel=9, mtime=0))
     print(f'{out.name}: {out.stat().st_size:,} bytes')

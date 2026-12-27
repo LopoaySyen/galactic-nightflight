@@ -18,7 +18,7 @@
 | 1,000 pc | 38% | 78% |
 | 3,000 pc | 23% | 68% |
 
-这个视点在太阳朝银心方向约 5,033 pc 处。两份巡天都从太阳附近观测，无法直接拍到该处看到的天空。从太阳正对银心时，项目估计约 26 星等，与 [Genzel、Eisenhauer 和 Gillessen 的综述](https://doi.org/10.1103/RevModPhys.82.3121)提到的约 30 星等量级相符。这一条视线不能校准其他方向。
+这个视点在太阳朝银心方向约 5,033 pc 处。两份巡天都从太阳附近观测，无法直接拍到该处看到的天空。从太阳正对银心时，项目估计约 25 星等，与 [Genzel、Eisenhauer 和 Gillessen 的综述](https://doi.org/10.1103/RevModPhys.82.3121)提到的约 30 星等量级相符。这一条视线不能校准其他方向。
 
 ## 三维图的来源
 
@@ -34,6 +34,19 @@
 
 模拟星点和银河背景在同一个三维场中计算消光。实测星的参考星等已经包含太阳视线上的遮挡，换视点时先扣除这个方向的估计消光。星光只累积到目标为止。弥散光逐段累积，前景发出的光不受后方尘埃影响。相机映射单独处理显示亮度。巡天文件加载失败时，「数据」面板会提示当前读数来自模型。
 
+## 银心方向的暗带
+
+广角画面里，银盘的一片暗区可能来自不同距离的遮挡。以 \((-454.8,0,0)\) pc 为例，正对银心时，按本模型估计，来自银心的可见光只剩约 \(0.30\%\)，近红外中间通道约剩 \(22\%\)。沿途较近的星受到的遮挡更少。换用近红外或转向几度，透光率就会改变。按项目采用的质量和非旋转黑洞近似，人马座 A* 在这个距离的阴影直径约为 \(0.00090\) 角秒，在广角画面中远小于一个像素。「数据」分别显示当前视线和直达银心的估计值。
+
+银河中央分子区中，物质会聚集在云团内，云间也有较弥散的物质，参见 [Launhardt 等对核球的分析](https://arxiv.org/abs/astro-ph/0201294)。连续核区分量之上，项目采用 31 个云团的位置与大小来近似局部遮挡。内银盘的重建权重达到 1 时，整个模型项被替换，避免重复计入云团。
+
+| 数据 | 采用方式 |
+| --- | --- |
+| [3-D CMZ III，表 1](https://arxiv.org/pdf/2410.17320#page=6) 与 [3D CMZ V，表 1](https://arxiv.org/pdf/2603.23327#page=5) | 取有效半径、天球坐标、相对银心的视线深度估计和不确定度。每个编号保留一个主要分量，避免同一投影区域因速度分量重叠多次计光。用[人马座 A* 的银道坐标](https://www.aanda.org/articles/aa/pdf/2012/09/aa19544-12.pdf#page=3)对齐原点。负深度表示更靠近太阳。 |
+| [Feng 等的柱密度图](https://arxiv.org/abs/2511.20300) | 将原始角分辨率 \(8.5''\) 的数值先平滑到约 1 pc，再在有数据的孔径内按相对柱密度重新分配遮挡，保持单个云团的总权重。覆盖外保留高斯轮廓。 |
+
+构建脚本用 \(R_{\rm eff}/\sqrt{2}\) 近似云团的横向高斯宽度，下限为 1.2 pc，深度方向的宽度至少为 6 pc。参考云团轴线消光设为 3 星等。云团网格间距沿三个轴分别为 6、1、1 pc。云团深度和形状有不确定性，参考消光由模型设定。这里没有把氢分子柱密度直接换算成实测可见光消光。
+
 ## 为什么读数会变
 
 原始资料在天球上划分得很细，距离测点却较稀疏。逐条视线插值会把结构沿太阳视线拉长，离开银盘时尤其明显。项目在内银盘的水平面内对消光量和权重分别做高斯平滑。两种核的标准差为 128 和 256 pc。相邻视线的距离测点越密，较窄核的权重越大。这是显示模型的取舍，既会减弱假条纹，也会抹去部分真实小结构。没有对盘面垂直方向和太阳邻域重建套用这一步。
@@ -42,14 +55,15 @@
 
 ## 数据文件与重建
 
-运行时只读取本站的 `dust-surveys-v1.bin.gz`。图集按 `lib/rendering/dust-grids.json` 排列，共 2,048 × 3,008 个双通道像素。第一通道按每秒差距 0.25 星等为上限作平方根编码，第二通道存放与模型插值的权重。CPU 和 WebGL 都在编码空间内插值，再还原单位距离消光量。
+运行时只读取本站的 `dust-surveys-v2.bin.gz`。图集按 `lib/rendering/dust-grids.json` 排列，共 2,048 × 4,064 个双通道像素。第一通道按每秒差距 0.25 星等为上限作平方根编码，第二通道存放与模型插值的权重。CPU 和 WebGL 都在编码空间内插值，再还原单位距离消光量。
 
 1. 从 [VizieR 下载 TSV](https://vizier.cfa.harvard.edu/viz-bin/asu-tsv?-source=J/A%2BA/453/635/table1&-out.max=unlimited&-out=GLON,GLAT,nb,r1,ext1,r2,ext2,r3,ext3,r4,ext4,r5,ext5,r6,ext6,r7,ext7,r8,ext8,r9,ext9,r10,ext10,r11,ext11,r12,ext12,r13,ext13,r14,ext14,r15,ext15,r16,ext16,r17,ext17,r18,ext18,r19,ext19,r20,ext20,r21,ext21,r22,ext22,r23,ext23,r24,ext24,r25,ext25,r26,ext26,r27,ext27,r28,ext28,r29,ext29,r30,ext30,r31,ext31,r32,ext32,r33,ext33)，保存为 `marshall.tsv`。字段依次为 `GLON, GLAT, nb` 和 33 对 `rN, extN`，保留表头和单位。
 2. 从 [Zenodo 的数据集 v1.0](https://zenodo.org/records/8187943) 获取 `mean_and_std_healpix.fits`。使用均值、径向网格和内层积分均值，不对后验样本作随机抽取。
-3. 在带有 NumPy、SciPy、Astropy 和 astropy-healpix 的 Python 环境中，从仓库根目录依次执行下面的命令。后两个命令需要支持 TypeScript 类型剥离的 Node.js。
+3. 从 [Feng 等的数值资料库](https://github.com/Linjing2021/CMZ_dustSED/blob/main/CMZ_NH2_8.5_2.5.fits) 下载 `CMZ_NH2_8.5_2.5.fits`。`scripts/assets/cmz-clouds.csv` 已包含上述云团参数。
+4. 在带有 NumPy、SciPy、Astropy 和 astropy-healpix 的 Python 环境中，从仓库根目录依次执行下面的命令。后两个命令需要支持 TypeScript 类型剥离的 Node.js。
 
 ```sh
-python scripts/build-dust-surveys.py marshall.tsv mean_and_std_healpix.fits
+python scripts/build-dust-surveys.py marshall.tsv mean_and_std_healpix.fits CMZ_NH2_8.5_2.5.fits
 node scripts/build-galaxy-field-cache.mjs
 node scripts/build-observer-sky.mjs
 node --test tests/dust-surveys.test.mjs tests/galaxy-field-cache.test.mjs tests/solar-sky.test.mjs
@@ -59,4 +73,4 @@ Edenhofer、Zucker、Frank、Saydjari、Speagle、Finkbeiner 和 Enßlin 的原�
 
 ## Reading the estimates
 
-The Data panel compares dust transmission towards the centre of the view. Each row places a hypothetical star at that distance. It excludes the atmosphere, geometric dimming and screen exposure. The near-infrared column represents the middle channel of a simulated composite. The two Sun-based reconstructions above are blended with an analytic model where coverage runs out. Local data take priority. A grid cell is a rendering sample, not a resolved cloud. Views from elsewhere in the Galaxy and the transmission percentages are estimates.
+The Data panel compares dust transmission towards the centre of the view. Each row places a hypothetical star at that distance. It excludes the atmosphere, geometric dimming and screen exposure. The near-infrared column represents the middle channel of a simulated composite. The two Sun-based reconstructions above are blended with an analytic model where coverage runs out. Local data take priority. Near the centre, 31 model clouds use estimated depths from 3D CMZ, with relative substructure from the Feng et al. column-density measurements where available. Their absolute opacity is approximate. A grid cell is a rendering sample, not a resolved cloud. Views from elsewhere in the Galaxy and the transmission percentages are estimates.

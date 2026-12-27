@@ -1,4 +1,4 @@
-import {relativisticPointImages,relativisticPointGlsl} from './schwarzschild.ts';
+import {relativisticPointImages,relativisticPointGlsl,RAY_MAX_IMPACT} from './schwarzschild.ts';
 import type { Vector3 } from './vector.ts';
 import { normalizeVector, dotProduct } from './vector.ts';
 
@@ -16,11 +16,18 @@ export function einsteinAngleRadians(massSolar: number, lensDistance: number, so
   return sourceDistance > lensDistance && lensDistance > 0
     ? Math.sqrt(2*SCHWARZSCHILD_PARSEC_PER_SOLAR_MASS*massSolar/lensDistance*(1-lensDistance/sourceDistance)) : 0;
 }
+/** The distant-source Einstein ring has impact sqrt(2 d/Rs) in units
+ * of Rs. Beyond the finite inverse-orbit texture, use the thin lens for
+ * both star drawing and picking. The resolved Kerr pass is independent. */
+export function usesOrbitTable(lens:LensView) {
+  const radius=2/lens.strength;
+  return lens.distance<1 && radius>=65 && radius<RAY_MAX_IMPACT**2/2;
+}
+
 /** Thin point-mass lens, finite source distance. Second image has negative parity. */
 export function lensedPointImages(direction: Vector3, sourceDistance: number, lens: LensView | null) {
   if (!lens || sourceDistance<=lens.distance) return [{direction,magnification:1}];
-  const radius=2/lens.strength;
-  if(lens.distance<1&&radius>=65&&radius<=1e6)return relativisticPointImages(direction,lens.direction,radius,lens.discEdgeFade);
+  if(usesOrbitTable(lens))return relativisticPointImages(direction,lens.direction,2/lens.strength,lens.discEdgeFade);
   const cosine=dotProduct(direction,lens.direction), strength=lens.strength*(1-lens.distance/sourceDistance);
   if (cosine<=0) return [{direction,magnification:1}];
   const offset={x:direction.x/cosine-lens.direction.x,y:direction.y/cosine-lens.direction.y,z:direction.z/cosine-lens.direction.z};

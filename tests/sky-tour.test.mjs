@@ -5,7 +5,7 @@ import { projectDeepSkyImageSources } from '../lib/rendering/deep-sky-image-cata
 
 test('the itinerary places each photograph on the optical axis from different viewpoints', () => {
   const eyes = [{ x: -8277, y: 0, z: 0 }, { x: -4800, y: 200, z: 1400 },
-    {x:-3244.0414759888235,y:0,z:0}, {x:8277,y:0,z:0}, {x:-8277,y:0,z:-3000}];
+    {x:-3244.0414759888235,y:0,z:0}, {x:24000,y:0,z:0}, {x:8277,y:0,z:0}, {x:-8277,y:0,z:-3000}];
   const ids = new Set();
   for (const [i, stop] of tourStops.entries()) {
     assert.ok(stop.note.zh && stop.note.en && stop.name.zh && stop.name.en);
@@ -24,7 +24,7 @@ test('the itinerary places each photograph on the optical axis from different vi
         assert.ok(rx*dy-ry*dx>0, stop.id+' must not be mirrored');
         assert.ok(Math.abs(w/h-ratio)<1e-5, stop.id+' must retain its on-axis aspect ratio');
         assert.ok(Math.abs(rx*dx+ry*dy)<1e-5*w*h, stop.id+' must not shear');
-        assert.ok(view.horizontalFieldOfViewDegrees >= .03 && view.horizontalFieldOfViewDegrees <= 120);
+        assert.ok(view.horizontalFieldOfViewDegrees >= .001 && view.horizontalFieldOfViewDegrees <= 120);
       }
     }
   }

@@ -1,5 +1,5 @@
 import {schwarzschildRayTable,type SchwarzschildRayTable} from '../physics/schwarzschild.ts';
-import { pointLensGlsl, type LensView } from '../physics/gravitational-lensing.ts';
+import { pointLensGlsl, usesOrbitTable, type LensView } from '../physics/gravitational-lensing.ts';
 import type { ObservationMode, ViewCamera } from "./contracts.ts";
 import type { Vector3 } from "../physics/vector.ts";
 import type { PreparedGalaxyPointSource } from "./galaxy-star-renderer.ts";
@@ -17,7 +17,7 @@ uniform vec3 observerOffset, forward, cameraRight, cameraUp, zenith;
 uniform vec2 tangentFov;
 uniform float elapsedYears, atmosphere, mode, exposure, daylightPenalty, pixelRatio;
 uniform float scintillationTime, scintillationEnabled;
-uniform float allSky, distanceCut;
+uniform float distanceCut, immersive;
 varying vec3 starColour;
 varying float signal, diameter, pulse, glint, wing;
 ${scintillationGlsl}
@@ -43,8 +43,7 @@ void main() {
   float apparent = lensedMagnitude + 5.0 * log(distance/10.0)/log(10.0) + attenuation + daylightPenalty;
   float limit = mode < 0.5 ? 6.2 : mode < 1.5 ? 7.1 : mode < 2.5 ? 12.4 : 12.0;
   vec2 screen = vec2(dot(direction,cameraRight),dot(direction,cameraUp))/(max(front,0.00001)*tangentFov);
-  if(allSky>.5)screen=vec2(atan(direction.y,direction.x)/3.141592653589793,asin(clamp(direction.z,-1.0,1.0))/1.5707963267948966);
-  if (actualDistance<=1e-8 || !lensVisible || (allSky<.5&&front<=0.0) || apparent > limit || (distanceCut>0.0&&distance>distanceCut) || (distanceCut<0.0&&distance<=-distanceCut) || (atmosphere > 0.5 && altitude <= 0.0) || abs(screen.x)>1.05 || abs(screen.y)>1.05) {
+  if (actualDistance<=1e-8 || !lensVisible || front<=0.0 || apparent > limit || (distanceCut>0.0&&distance>distanceCut) || (atmosphere > 0.5 && altitude <= 0.0) || abs(screen.x)>1.05 || abs(screen.y)>1.05) {
     gl_Position=vec4(3.0,3.0,0.0,1.0); gl_PointSize=1.0; signal=0.0; starColour=vec3(0.0); diameter=1.0; return;
   }
   float gain = mode < 0.5 ? 105.0 : mode < 1.5 ? 155.0 : mode < 2.5 ? 154.0 : 178.0;
@@ -52,10 +51,14 @@ void main() {
   signal = energy/(1.0+energy);
   float white = mode < 0.5 ? clamp(0.64-0.12*signal,0.52,0.64) : mode < 1.5 ? 0.72 : 0.29-0.17*signal;
   vec3 spectrum = mode > 2.5 ? vec3(1.0,0.56+colour.r*0.18,0.72+colour.b*0.12) : colour;
+  if (mode>1.5 && mode<2.5) {
+    white = mix(0.52-0.18*signal, 0.06-0.04*signal, immersive);
+    spectrum = pow(spectrum,vec3(1.0+0.42*immersive));
+  }
   starColour = pow(mix(spectrum,vec3(1.0),white),vec3(1.0/2.2));
   // The core saturates before the wings. Use incident flux to keep
   // bright stars distinct instead of enlarging every point in the field.
-  if (mode>1.5 && mode<2.5 && allSky<0.5) {
+  if (mode>1.5 && mode<2.5) {
     wing = energy / (energy + 26.0);
     glint = 1.0-smoothstep(-0.8,1.8,apparent);
   }
@@ -85,7 +88,7 @@ export interface StarGpuRenderer {
   setSources(sources: readonly PreparedGalaxyPointSource[], origin: Vector3, model: Float32Array, timeYears: number): void;
   render(camera: ViewCamera, position: Vector3, timeYears: number, width: number, height: number,
     pixelRatio: number, zenith: Vector3, atmosphere: AtmospherePreset, mode: ObservationMode, exposure: number, sunAltitude: number,
-    scintillationTime?: number, scintillationEnabled?: boolean, lens?: LensView | null,allSky?:boolean,distanceCut?:number): boolean;
+    scintillationTime?: number, scintillationEnabled?: boolean, lens?: LensView | null,distanceCut?:number,immersive?:boolean): boolean;
   animateAtmosphere(seconds: number): boolean;
   dispose(): void;
 }
@@ -106,7 +109,7 @@ export function createStarGpuRenderer(canvas: HTMLCanvasElement): StarGpuRendere
   const buffer=gl.createBuffer()!;gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
   for(const [name,size,offset] of [["position",3,0],["velocity",3,12],["magnitude",1,24],["colour",3,28],["phase",1,40]] as const){
     const attribute=gl.getAttribLocation(program,name);gl.enableVertexAttribArray(attribute);gl.vertexAttribPointer(attribute,size,gl.FLOAT,false,44,offset);}
-  const uniforms=Object.fromEntries(["allSky","distanceCut","rayOrbits","rayInverse","relativisticRadius","discEdgeFade","lensDirection","lensDistance","lensStrength","lensShadow","secondaryImage","observerOffset","forward","cameraRight","cameraUp","zenith","tangentFov","elapsedYears","atmosphere","mode","exposure","daylightPenalty","pixelRatio","scintillationTime","scintillationEnabled"].map(name=>[name,gl.getUniformLocation(program,name)]));
+  const uniforms=Object.fromEntries(["distanceCut","immersive","rayOrbits","rayInverse","relativisticRadius","discEdgeFade","lensDirection","lensDistance","lensStrength","lensShadow","secondaryImage","observerOffset","forward","cameraRight","cameraUp","zenith","tangentFov","elapsedYears","atmosphere","mode","exposure","daylightPenalty","pixelRatio","scintillationTime","scintillationEnabled"].map(name=>[name,gl.getUniformLocation(program,name)]));
   let count=0, epoch=0, lensStrength=0, relativistic=false;
   let lastTable:SchwarzschildRayTable|undefined;
   const rayTextures=[0,1].map(unit=>{const texture=gl.createTexture()!;gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,texture);
@@ -127,14 +130,15 @@ export function createStarGpuRenderer(canvas: HTMLCanvasElement): StarGpuRendere
       gl.bufferSubData(gl.ARRAY_BUFFER,0,observed);
       gl.bufferSubData(gl.ARRAY_BUFFER,observed.byteLength,model);
     },
-    render(camera,position,timeYears,width,height,pixelRatio,zenith,atmosphere,mode,exposure,sunAltitude,scintillationTime=0,scintillationEnabled=false,lens=null,allSky=false,distanceCut=0){
+    render(camera,position,timeYears,width,height,pixelRatio,zenith,atmosphere,mode,exposure,sunAltitude,scintillationTime=0,scintillationEnabled=false,lens=null,distanceCut=0,immersive=false){
       if(gl.isContextLost()) return false;
       if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
       gl.viewport(0,0,width,height);gl.useProgram(program);gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.uniform1f(uniforms.allSky,allSky?1:0);gl.uniform1f(uniforms.distanceCut,distanceCut);
+      gl.uniform1f(uniforms.immersive,immersive?1:0);
+      gl.uniform1f(uniforms.distanceCut,distanceCut);
       lensStrength=lens?.strength??0;
       const radius=lensStrength>0?2/lensStrength:Infinity;
-      relativistic=!!lens&&lens.distance<1&&radius>=65&&radius<=1e6;
+      relativistic=!!lens&&usesOrbitTable(lens);
       if(relativistic){const table=schwarzschildRayTable(radius);
         if(lastTable!==table){for(const [unit,data,height] of [[0,table.pixels,512],[1,table.inverse,1]] as const){gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,rayTextures[unit]);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1024,height,0,gl.RGBA,gl.UNSIGNED_BYTE,data);}lastTable=table;}
       }

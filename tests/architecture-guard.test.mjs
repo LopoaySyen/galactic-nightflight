@@ -306,7 +306,7 @@ test('normal sky and terrain rendering avoid GPU-to-2D readback and CPU star pro
   const source=await readFile(rendererComponentUrl,'utf8');
   assert.match(source,/createStarGpuRenderer/);
   assert.match(source,/createSkyBackgroundGpuRenderer/);
-  assert.match(source,/projectedSources = starsOnGpu \? \[\]/);
+  assert.match(source,/projectedSources = starsOnGpu \|\| resolvedCompact \? \[\]/);
   assert.doesNotMatch(source,/drawImage\(terrainGpu.canvas/);
   assert.match(source,/uploadedBackgroundRef.current !== skyComputation.pixels/);
   assert.doesNotMatch(source,/starsOnGpu = .*showBenchmarkLabels/);

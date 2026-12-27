@@ -1,3 +1,4 @@
+import { minFieldDegrees } from './projection.ts';
 import { deepSkyTargetsById } from "./sky-object-catalog.ts";
 import { resolveQuickView } from "./quick-view.ts";
 import type { Vector3 } from "../physics/vector.ts";
@@ -29,7 +30,7 @@ export function stationCamera(index: number, eye: Vector3, aspect: number) {
   const framing: Record<string, number> = { helix: .54, m31: .59, m51: 1.44, 'molten-ring': .78 };
   const span = diameter * (framing[tourStops[index].id] ?? 1) * Math.max(1, aspect * .82);
   const degrees = 360 / Math.PI * Math.atan2(span, 2 * distance);
-  const view = { azimuthDegrees: 0, elevationDegrees: 0, horizontalFieldOfViewDegrees: Math.max(.03, Math.min(120, degrees)) };
+  const view = { azimuthDegrees: 0, elevationDegrees: 0, horizontalFieldOfViewDegrees: Math.max(minFieldDegrees, Math.min(120, degrees)) };
   if (!distance) return view;
   const { camera } = resolveQuickView(direction, view, { x: 0, y: 0, z: 1 }, false);
   return { ...camera, horizontalFieldOfViewDegrees: view.horizontalFieldOfViewDegrees };

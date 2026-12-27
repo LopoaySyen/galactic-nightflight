@@ -1,3 +1,4 @@
+import { nucleus, clusterLight, discLight, clusterShell, resolvedClusterShare } from "./nuclear-bulge.ts";
 import { type DustSegment, surveyedDensity, dustSurveys, VISUAL_EXTINCTION_PER_PARSEC_AT_SOLAR_MIDPLANE } from './dust-surveys.ts';
 import { fluxRatioFromMagnitudeDifference } from '../physics/photometry.ts';
 import { diffuseFraction } from './stellar-luminosity.ts';
@@ -11,7 +12,7 @@ export const BAR_ANGLE_RADIANS = (27 * Math.PI) / 180;
 export { VISUAL_EXTINCTION_PER_PARSEC_AT_SOLAR_MIDPLANE };
 // Relative to the diffuse layer's reference coefficient. This is a smooth
 // approximation, not a map of individual clouds. See resolved-foreground.md.
-export const CENTRAL_DUST = { radialSigma: 100, verticalSigma: 18, peak: 80 } as const;
+export const CENTRAL_DUST = { radialSigma: 100, verticalSigma: 18, peak: 73 } as const;
 // The central channel of the simulated near-IR composite. A dust-only
 // comparison using visual luminosities, not calibrated J/H/K photometry.
 export const INFRARED_EXTINCTION_RATIO = 0.26;
@@ -28,6 +29,7 @@ export interface GalacticFieldSample {
   thickDiscEmissivity: number;
   barBulgeEmissivity: number;
   nuclearEmissivity: number;
+  clusterEmissivity?: number;
   dustRelativeDensity: number;
 }
 
@@ -129,12 +131,8 @@ export function sampleGalacticBaseField(positionParsec: Vector3): GalacticFieldS
   const barTaper = 1 / (1 + Math.exp((Math.abs(xBar) - 5_100) / 260));
   const barBulgeEmissivity = 6.8 * Math.exp(-boxyRadius) * barTaper;
 
-  const nuclearDisc =
-    54 * Math.exp(-radiusParsec / 210) * Math.exp(-absoluteZParsec / 43);
-  const sphericalRadiusParsec = Math.hypot(radiusParsec, positionParsec.z);
-  const nuclearCluster =
-    1_100 / (1 + (sphericalRadiusParsec / 7.5) ** 2) ** 1.35;
-  const nuclearEmissivity = nuclearDisc + nuclearCluster;
+  const clusterEmissivity = clusterLight(positionParsec);
+  const nuclearEmissivity = discLight(positionParsec, radiusParsec) + clusterEmissivity;
 
   const dustRelativeDensity = discDustDensity(positionParsec, radiusParsec, azimuthRadians, centralHole, spiralArms);
 
@@ -142,7 +140,7 @@ export function sampleGalacticBaseField(positionParsec: Vector3): GalacticFieldS
     thinDiscEmissivity,
     thickDiscEmissivity,
     barBulgeEmissivity,
-    nuclearEmissivity,
+    nuclearEmissivity, clusterEmissivity,
     dustRelativeDensity,
   };
 }
@@ -261,7 +259,7 @@ export function integrateVisualExtinctionMagnitude(
     const nearCore = x < 500 && y < 500 && z < 100;
     const nearSun = surveyed && Math.abs(position.x + SOLAR_RADIUS_PARSEC) < 1250 + stepParsec/2 && y < 1250 && z < 580;
     const inDisc = surveyed && x < 8400 && y < 8200 && z < 640;
-    const maxStep = nearCore || nearSun ? 16 : inDisc ? 64 / (1 + 2.2 * Math.abs(unitDirection.z)) : stepParsec;
+    const maxStep = nearCore ? 4 : nearSun ? 16 : inDisc ? 64 / (1 + 2.2 * Math.abs(unitDirection.z)) : stepParsec;
     const count = Math.max(1, Math.ceil(stepParsec / maxStep));
     const ds = stepParsec / count;
     for (let i = 0; i < count; i++) {
@@ -335,7 +333,7 @@ export function integrateGalaxyRadiance(
     const verticalDistance=verticalWeight>0?(200*Math.sinh(verticalStart+(verticalEnd-verticalStart)*normalizedEnd)-observerPositionParsec.z)/unitDirection.z:0;
     return rayDistanceEnds[index]*(1-verticalWeight)+verticalDistance*verticalWeight;
   };
-  // The 7.5 pc nuclear cluster is much narrower than the disc grid. Merge an
+  // The 4.2 pc nuclear cluster is much narrower than the disc grid. Merge an
   // independent grid around the ray's closest approach; blending the two grids
   // would move samples away from the core and recreate the bright latitude bands.
   const closest = -(observerPositionParsec.x * unitDirection.x +
@@ -344,13 +342,13 @@ export function integrateGalaxyRadiance(
     observerPositionParsec.y + closest * unitDirection.y, observerPositionParsec.z + closest * unitDirection.z);
   const closestOnRay = clamp(closest, 0, RAY_LENGTH_PARSEC);
   const nuclearVisible = Math.hypot(impact, closest - closestOnRay) < 1500;
-  const nuclearScale = Math.hypot(impact, 7.5);
+  const nuclearScale = Math.hypot(impact, nucleus.halfLight);
   const nuclearStart = Math.asinh(-closest / nuclearScale);
   const nuclearSpan = Math.asinh((RAY_LENGTH_PARSEC - closest) / nuclearScale) - nuclearStart;
   const nuclearDistanceEnd = (index: number) => !nuclearVisible || index >= NUCLEAR_RADIANCE_SEGMENTS - 1
     ? RAY_LENGTH_PARSEC
     : clamp(closest + nuclearScale * Math.sinh(nuclearStart + nuclearSpan * (index + 1) / NUCLEAR_RADIANCE_SEGMENTS), 0, RAY_LENGTH_PARSEC);
-  const segment = { direction: unitDirection, length: 0 };
+  const segment = { direction: unitDirection, length: 0, resolveForeground: closest > 0 && impact < 3 * nucleus.halfLight };
   let discIndex = 0, nuclearIndex = 0;
   let discEnd = discDistanceEnd(discIndex), nuclearEnd = nuclearDistanceEnd(nuclearIndex);
 
@@ -375,7 +373,10 @@ export function integrateGalaxyRadiance(
     const diffuse = light === 'diffuse' ? diffuseFraction(distanceMidpointParsec) : 1;
     const thin = field.thinDiscEmissivity * diffuse;
     const thick = field.thickDiscEmissivity * diffuse;
-    const warmEmission = field.barBulgeEmissivity * diffuse + field.nuclearEmissivity;
+    const resolvedCluster = light === 'diffuse' && distanceMidpointParsec < clusterShell.far &&
+      position.x**2 + position.y**2 + (position.z/nucleus.flattening)**2 < clusterShell.radius**2
+      ? (field.clusterEmissivity ?? 0) * resolvedClusterShare(distanceMidpointParsec) : 0;
+    const warmEmission = field.barBulgeEmissivity * diffuse + field.nuclearEmissivity - resolvedCluster;
     // Young thin-disc light is bluer, the thick disc is warmer and the old
     // bar/bulge population is ivory rather than a uniform brown wash.
     const emissionRed =
@@ -416,6 +417,8 @@ export function integrateGalaxyRadiance(
 export const CAMERA_RESPONSE = {
   visible: 0.000105, infrared: 0.000043,
   visibleGain: 124, infraredGain: 110,
+  redBalance: .89, blueBalance: 1.27,
+  neutralChroma: .42, immersiveChroma: 1.85,
   // Retain faint structure in the local sky, even in coarse previews.
   // Below this interval the near-black response stays unchanged.
   toeStart: 0.08, toeEnd: 0.47,
@@ -451,9 +454,9 @@ export function displayResponse(
     }
     return clamp((1 - Math.exp(-value * exposure) - blackPoint) / (1 - blackPoint), 0, 1);
   };
-  let red = channel(radiance.red * (camera ? 0.87 : 1));
+  let red = channel(radiance.red * (camera ? CAMERA_RESPONSE.redBalance : 1));
   let green = channel(radiance.green);
-  let blue = channel(radiance.blue * (camera ? 1.52 : 1));
+  let blue = channel(radiance.blue * (camera ? CAMERA_RESPONSE.blueBalance : 1));
   if (observationMode === "dark-adapted") {
     const luminance = 0.24 * red + 0.66 * green + 0.1 * blue;
     red = 0.08 * red + 0.92 * luminance;
@@ -467,7 +470,11 @@ export function displayResponse(
     // A single chroma multiplier leaves the weighted luminance unchanged.
     // With no incident light, neither profile can contribute any new colour.
     const highlights = clamp((luminance - .52) / .22, 0, 1);
-    const saturation = (colourGrade === 'immersive' ? .9 : .58) * (1 - highlights*highlights*(3-2*highlights));
+    const chroma = colourGrade === 'immersive' ? CAMERA_RESPONSE.immersiveChroma : CAMERA_RESPONSE.neutralChroma;
+    // Stop at the gamut edge rather than clipping a channel and changing luma.
+    const saturation = Math.min(chroma * (1 - highlights*highlights*(3-2*highlights)),
+      luminance / Math.max(1e-8, luminance - Math.min(red, green, blue)),
+      (1 - luminance) / Math.max(1e-8, Math.max(red, green, blue) - luminance));
     // Keep broad, low-contrast starlight below the resolved stars. The same
     // monotone response is used at every site, with no camera-facing mask.
     const { toeStart, toeEnd } = CAMERA_RESPONSE;
@@ -510,9 +517,17 @@ export function galaxyPixelWriter(pixels: Uint8ClampedArray, observationMode: Ob
 
   return (pixelOffset: number, radiance: Pick<GalaxyRadianceResult, 'red' | 'green' | 'blue'>) => {
     const response = displayResponse(radiance,observationMode,colourGrade);
-    pixels[pixelOffset] = Math.round(baseNight[0] + displayGain * response.red ** .78);
-    pixels[pixelOffset+1] = Math.round(baseNight[1] + displayGain * response.green ** .78);
-    pixels[pixelOffset+2] = Math.round(baseNight[2] + displayGain * response.blue ** .78);
+    // The finishing curve deepens the gaps between bright stellar clouds.
+    // It is fixed in display space, with no ambient light or local exposure.
+    let gain = displayGain;
+    if (observationMode === 'camera' && colourGrade === 'immersive') {
+      const level = .24 * response.red + .66 * response.green + .1 * response.blue;
+      const mid = clamp((level - .025) / .685, 0, 1);
+      gain *= .48 + .76 * mid * mid * (3 - 2 * mid);
+    }
+    pixels[pixelOffset] = Math.round(baseNight[0] + gain * response.red ** .78);
+    pixels[pixelOffset+1] = Math.round(baseNight[1] + gain * response.green ** .78);
+    pixels[pixelOffset+2] = Math.round(baseNight[2] + gain * response.blue ** .78);
     pixels[pixelOffset+3] = 255;
   };
 }

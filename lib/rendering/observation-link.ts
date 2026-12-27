@@ -1,3 +1,4 @@
+import { minFieldDegrees, maxFieldDegrees } from './projection.ts';
 import type { Vector3 } from '../physics/vector.ts';
 import type { ObservationMode, ViewCamera } from './contracts.ts';
 import type { GalaxyColourGrade } from './galaxy-radiance.ts';
@@ -38,7 +39,7 @@ const vector = (p:Vector3) => [p.x,p.y,p.z].join(',');
 
 // Copy only the public observing state. A shared view starts paused, without
 // the sender's audio, searches, favourites, or any geographic coordinates.
-export function observationLink(base:string, language:'zh'|'en', view:SkyView) {
+export function observationLink(base:string, language:'zh'|'en', view:SkyView, atlasId?:string|null) {
   const url=new URL(base);
   url.search='';
   url.hash='';
@@ -47,6 +48,7 @@ export function observationLink(base:string, language:'zh'|'en', view:SkyView) {
   params.set('pos',vector(view.position));
   const camera=view.camera;
   params.set('view',[camera.azimuthDegrees,camera.elevationDegrees,camera.horizontalFieldOfViewDegrees].join(','));
+  if(atlasId)params.set('atlas',atlasId);
   if(view.year!==0) {
     params.set('year',String(view.year));
     if(view.epoch)params.set('epoch',vector(view.epoch));
@@ -69,7 +71,7 @@ export function readObservationLink(params:URLSearchParams):SkyView|null {
   }
   const position=triple('pos',24000);
   const angles=triple('view',360);
-  if(!position || !angles || Math.abs(angles.y)>90 || angles.z<.03 || angles.z>140)return null;
+  if(!position || !angles || Math.abs(angles.y)>90 || angles.z<minFieldDegrees || angles.z>maxFieldDegrees)return null;
   const mode=params.get('mode');
   const atmosphere=params.get('atmosphere');
   const numeric=(name:string,low:number,high:number,fallback:number)=>{

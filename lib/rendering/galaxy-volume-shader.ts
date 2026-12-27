@@ -1,9 +1,10 @@
+import { nucleus, clusterShell } from "./nuclear-bulge.ts";
 import {lightShares} from './stellar-luminosity.ts';
 import { DUST_GRIDS } from "./dust-surveys.ts";
 import { GALAXY_FIELD_CACHE as cache } from "./galaxy-field-cache.ts";
 import { CAMERA_RESPONSE, CENTRAL_DUST, VISUAL_EXTINCTION_PER_PARSEC_AT_SOLAR_MIDPLANE, INFRARED_EXTINCTION_RATIO, NUCLEAR_RADIANCE_SEGMENTS, RADIANCE_SEGMENTS, RAY_LENGTH_PARSEC } from "./galaxy-radiance.ts";
 
-// A single two-channel atlas packs slices of both surveys. Sample at texel
+// A single two-channel atlas packs slices of the surveys and central clouds. Sample at texel
 // centres and interpolate before decoding, as in dust-surveys.ts.
 function surveyShader(name: string, grid: typeof DUST_GRIDS.local) {
   const [nx, ny] = grid.shape;
@@ -31,19 +32,24 @@ uniform sampler2D fieldAtlas;
 uniform sampler2D dustAtlas;
 ${surveyShader('innerDust', DUST_GRIDS.inner)}
 ${surveyShader('localDust', DUST_GRIDS.local)}
+${surveyShader('cloudDust', DUST_GRIDS.clouds)}
+float dustAt(vec3 p, float model) {
+  return localDust(p, innerDust(p, model + cloudDust(p, 0.0)));
+}
 float surveyDust(vec3 p, float model, vec3 direction, float span) {
   float h = span * 0.5;
   if (abs(p.z) > 640.0 + h * abs(direction.z) || abs(p.y) > 8192.0+h ||
       p.x < -9557.0-h || p.x > 4500.0+h) return model;
   bool nearby = abs(p.x + 8277.0) < 1248.0+h && abs(p.y) < 1248.0+h;
-  float ds = nearby ? 12.0 : 56.0 / (1.0 + 2.0 * abs(direction.z));
+  bool central = all(lessThan(abs(p - vec3(0.0,80.0,0.0)), vec3(192.0,176.0,48.0)+h));
+  float ds = central ? 4.0 : nearby ? 12.0 : 56.0 / (1.0 + 2.0 * abs(direction.z));
   float n = clamp(ceil(span / ds), 1.0, 32.0);
-  if (n == 1.0) return localDust(p, innerDust(p, model));
+  if (n == 1.0) return dustAt(p, model);
   float sum = 0.0;
   for (int i = 0; i < 32; i++) {
     if (float(i) >= n) break;
     vec3 q = p + direction * ((float(i) + 0.5) * span / n - h);
-    sum += localDust(q, innerDust(q, model));
+    sum += dustAt(q, model);
   }
   return sum / n;
 }
@@ -98,7 +104,7 @@ vec3 cachedGalaxy(vec3 direction) {
   float impact = length(observerPosition + closest * direction);
   float closestOffset = closest - clamp(closest, 0.0, ${RAY_LENGTH_PARSEC.toFixed(1)});
   bool nuclearVisible = length(vec2(impact, closestOffset)) < 1500.0;
-  float nuclearScale = length(vec2(impact, 7.5));
+  float nuclearScale = length(vec2(impact, ${nucleus.halfLight}));
   float nuclearStart = rayAsinh(-closest / nuclearScale);
   float nuclearSpan = rayAsinh((${RAY_LENGTH_PARSEC.toFixed(1)} - closest) / nuclearScale) - nuclearStart;
   float discIndex = 0.0, nuclearIndex = 0.0;
@@ -124,8 +130,11 @@ vec3 cachedGalaxy(vec3 direction) {
     vec4 field = cachedField(p);
     field.xyz *= diffuseFraction(midpoint);
     // Preserve the compact nucleus analytically, well below a volume cell size.
-    float nuclear = 54.0 * exp(-radius / 210.0 - abs(p.z) / 43.0)
-      + 1100.0 / pow(1.0 + dot(p,p) / 56.25, 1.35);
+    float q = 1.0 + (radius*radius + p.z*p.z / ${nucleus.flattening ** 2}) / ${nucleus.halfLight ** 2};
+    float resolved = q < ${1 + (clusterShell.radius / nucleus.halfLight) ** 2}
+      ? ${clusterShell.pointShare} * (1.0 - smoothstep(${clusterShell.near}.0, ${clusterShell.far}.0, midpoint)) : 0.0;
+    float nuclear = ${nucleus.discPeak} * exp(-radius / ${nucleus.radial} - abs(p.z) / ${nucleus.height})
+      + (1.0-resolved) * ${nucleus.clusterPeak} / (q * q * sqrt(q));
     vec3 emission = field.x * vec3(0.82,0.98,1.2)
       + field.y * vec3(1.12,0.96,0.72) + (field.z + nuclear) * vec3(1.14,0.98,0.76);
     // The central layer is narrower than a field texel.
@@ -141,7 +150,7 @@ vec3 cachedGalaxy(vec3 direction) {
   float blackPoint = observation > 2.5 ? 0.008 : observation > 1.5 ? 0.006 : observation > 0.5 ? 0.004 : 0.003;
   vec3 colour;
   if (observation > 1.5) {
-    vec3 balance = observation > 2.5 ? vec3(1.0) : vec3(0.87,1.0,1.52);
+    vec3 balance = observation > 2.5 ? vec3(1.0) : vec3(${CAMERA_RESPONSE.redBalance},1.0,${CAMERA_RESPONSE.blueBalance});
     vec3 signal = max(vec3(0.0), radiance * balance * exposureScale - blackPoint) / (1.0 - blackPoint);
     colour = 1.0 - inversesqrt(1.0 + 2.0 * signal);
   } else {
@@ -153,9 +162,13 @@ vec3 cachedGalaxy(vec3 direction) {
   }
   if (observation > 1.5 && observation < 2.5) {
     float luminance = dot(colour,vec3(0.24,0.66,0.1));
-    float saturation = mix(0.58,0.9,immersive)*(1.0-smoothstep(0.52,0.74,luminance));
+    float chroma = mix(${CAMERA_RESPONSE.neutralChroma},${CAMERA_RESPONSE.immersiveChroma},immersive);
+    float saturation = min(chroma*(1.0-smoothstep(0.52,0.74,luminance)),
+      min(luminance / max(1e-8,luminance-min(colour.r,min(colour.g,colour.b))),
+      (1.0-luminance) / max(1e-8,max(colour.r,max(colour.g,colour.b))-luminance)));
     float toe = 0.22 + 0.78*smoothstep(${CAMERA_RESPONSE.toeStart}, ${CAMERA_RESPONSE.toeEnd}, luminance);
     colour = clamp(toe * (luminance + saturation * (colour-luminance)),0.0,1.0);
+    gain *= mix(1.0, 0.48 + 0.76 * smoothstep(0.025,0.71,dot(colour,vec3(0.24,0.66,0.1))), immersive);
   }
   if (observation > 2.5) {
     float luminance = dot(colour,vec3(0.32,0.5,0.18));

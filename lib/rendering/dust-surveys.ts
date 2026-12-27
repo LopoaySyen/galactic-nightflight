@@ -67,23 +67,31 @@ function sample(data: Uint8Array, g: Grid, p: Vector3, background: Model | 'cove
 /** Mean spatial blend along the indicated path. A weight says which map
  * was used, not how certain it is or how much light that map absorbed. */
 export function dustCoverage(origin: Vector3, direction: Vector3, distance: number) {
-  if (!atlas) return { local: 0, inner: 0, model: 1 };
+  if (!atlas) return { local: 0, inner: 0, model: 1, clouds: false };
   const count = Math.max(1, Math.ceil(distance / 16));
-  let local = 0, inner = 0;
+  let local = 0, inner = 0, clouds = false;
   for (let i = 0; i < count; i++) {
     const d = distance * (i + .5) / count;
     const p = {x:origin.x+d*direction.x, y:origin.y+d*direction.y, z:origin.z+d*direction.z};
     const nearby = sample(atlas, grids.local, p, 'coverage');
     local += nearby;
-    inner += (1 - nearby) * sample(atlas, grids.inner, p, 'coverage');
+    const disc = sample(atlas, grids.inner, p, 'coverage');
+    inner += (1 - nearby) * disc;
+    if (disc < 1 && !clouds && inCloudVolume(p)) clouds = sample(atlas, grids.clouds, p, 0) * (1 - disc) > .1;
   }
-  return { local: local / count, inner: inner / count, model: Math.max(0, 1 - (local + inner) / count) };
+  return { clouds, local: local / count, inner: inner / count, model: Math.max(0, 1 - (local + inner) / count) };
+}
+
+function inCloudVolume(p: Vector3, margin = 0) {
+  return Math.abs(p.x) < 192 + margin && Math.abs(p.y - 80) < 176 + margin && Math.abs(p.z) < 48 + margin;
 }
 
 /** Both surveys estimate the same column. Never add them on top of each
  * other or the analytic model. Local data take precedence in the overlap. */
 function densityAt(data: Uint8Array, p: Vector3, background: Model) {
-  let value = background;
+  // The cloud layer represents extra opacity inside the analytic model.
+  // A surveyed cell still replaces that entire model, including the clouds.
+  let value = inCloudVolume(p) ? fallback(p, background) + sample(data, grids.clouds, p, 0) : background;
   if (p.x > -8277 && p.x < 8000 && Math.abs(p.y) < 8192)
     value = sample(data, grids.inner, p, value);
   if (Math.abs(p.x+8277) < 1248 && Math.abs(p.y) < 1248)
@@ -91,7 +99,7 @@ function densityAt(data: Uint8Array, p: Vector3, background: Model) {
   return fallback(p, value);
 }
 
-export type DustSegment = { direction: Vector3; length: number };
+export type DustSegment = { direction: Vector3; length: number; resolveForeground?: boolean };
 
 // Emission is smooth on a longer scale than extinction. Integrate the
 // measured component within each radiance step without sampling the full
@@ -102,11 +110,11 @@ export function surveyedDensity(p: Vector3, background: Model, segment?: DustSeg
   const half = length * .5;
   if (Math.abs(p.z) > 640 + half || Math.abs(p.y) > 8192 + half ||
       p.x < -9557 - half || p.x > 4500 + half) return fallback(p, background);
-  if (!segment || length <= 12) return densityAt(atlas, p, background);
+  if (!segment || length <= 4) return densityAt(atlas, p, background);
   const d = segment.direction;
   if (Math.abs(p.z) > 640 + half * Math.abs(d.z)) return fallback(p, background);
   const local = Math.abs(p.x + 8277) < 1248 + half && Math.abs(p.y) < 1248 + half;
-  const step = local ? 12 : 56 / (1 + 2 * Math.abs(d.z));
+  const step = inCloudVolume(p, half) ? 4 : local ? 12 : 56 / (1 + 2 * Math.abs(d.z));
   const count = Math.min(32, Math.ceil(length / step));
   if (count === 1) return densityAt(atlas, p, background);
   const base = fallback(p, background);

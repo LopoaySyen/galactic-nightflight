@@ -53,6 +53,13 @@ test('travel near the reported central position keeps stars and retains the shar
     const playback=await request({...initial,id:2,timeYears:32,width:32});
     assert.deepEqual(playback.map(message=>message.kind),['ack']);
     assert.equal(playback[0].width,64,'playing must not replace a sharper cached sky with a blurred one');
+    // A return during a jump can discard a completed message on the UI
+    // thread. Request both cached layers again, retaining the sharper sky.
+    const replayed=await request({...initial,id:20,width:32,replay:true});
+    assert.deepEqual(replayed.map(message=>message.kind),['points','radiance']);
+    assert.deepEqual(replayed[0].vertices,first[0].vertices);
+    assert.equal(replayed[1].width,64);
+    assert.deepEqual(replayed[1].pixels,first[1].pixels);
     const moved=await request({...initial,id:3,position:{x:-173,y:1.5,z:0},timeYears:2000,width:32});
     assert.deepEqual(moved.map(message=>message.kind),['points','radiance']);
     assert.equal(moved[0].position.x,-173);

@@ -1,3 +1,4 @@
+import { nucleus } from "./nuclear-bulge.ts";
 import type { PointSourceSample } from "./contracts.ts";
 import { circularVelocityAtPosition } from "../physics/kinematics.ts";
 import { BAR_ANGLE_RADIANS, MAX_THIN_LIGHT, spiralArmField, thinDiscLight } from './galaxy-radiance.ts';
@@ -151,12 +152,20 @@ function createBarStar(index: number): PointSourceSample {
 }
 
 function createNuclearStar(index: number): PointSourceSample {
-  const radiusParsec = -210 * Math.log(Math.max(1e-10, haltonValue(index, 2) * haltonValue(index, 3)));
+  // Independent Halton bases keep the (rare) cluster members distributed
+  // over all azimuths, luminosities and inclinations.
+  const cluster = haltonValue(index, 43) < nucleus.clusterFraction;
+  const u = haltonValue(index, 2);
+  const cosTheta = 2 * haltonValue(index, 5) - 1;
+  const radius = cluster
+    ? nucleus.halfLight / Math.sqrt(u ** (-2 / 3) - 1)
+    : -nucleus.radial * Math.log(u * haltonValue(index, 3));
+  const radiusParsec = cluster ? radius * Math.sqrt(1 - cosTheta * cosTheta) : radius;
   const azimuthRadians = 2 * Math.PI * haltonValue(index, 7);
   const positionParsec = {
     x: radiusParsec * Math.cos(azimuthRadians),
     y: radiusParsec * Math.sin(azimuthRadians),
-    z: signedExponential(haltonValue(index, 5), 43),
+    z: cluster ? nucleus.flattening * radius * cosTheta : signedExponential(haltonValue(index, 5), nucleus.height),
   };
   const radiusSafe = Math.max(1, Math.hypot(positionParsec.x, positionParsec.y));
   return {
@@ -173,7 +182,7 @@ function createNuclearStar(index: number): PointSourceSample {
     },
     ...stellarProperties(index + 120_000),
     role: "model-population-tracer",
-    sourceCatalog: "nuclear stellar disc tracer model",
+    sourceCatalog: cluster ? "nuclear star cluster tracer model" : "nuclear stellar disc tracer model",
   };
 }
 

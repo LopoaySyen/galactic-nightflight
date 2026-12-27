@@ -38,3 +38,20 @@ test('incomplete coordinates and invalid lenses open the normal start screen',()
   const extra=readObservationLink(new URLSearchParams(query+'&year=3000000&mode=x&exposure=800'));
   assert.deepEqual(extra,view);
 });
+
+test('telephoto views of small objects survive copying and reloading',()=>{
+  for (const width of [.001,.00252,.009,.03]) {
+    const far={...view,position:{x:24000,y:0,z:0},camera:{...view.camera,horizontalFieldOfViewDegrees:width}};
+    const url=new URL(observationLink(base,'zh',far));
+    assert.deepEqual(readObservationLink(url.searchParams),far);
+  }
+});
+
+test('an atlas link preserves precise framing without replaying a lens or tour',()=>{
+  const zoomed={...view,camera:{...view.camera,horizontalFieldOfViewDegrees:.0031}};
+  const url=new URL(observationLink(base+'?lens=sgr-a-star&tour=m42&atlas=carina&tilt=3','en',zoomed,'helix'));
+  assert.equal(url.searchParams.get('atlas'),'helix');
+  assert.deepEqual(readObservationLink(url.searchParams),zoomed);
+  for(const key of ['lens','tour','tilt'])assert.equal(url.searchParams.has(key),false);
+  assert.equal(new URL(observationLink(url.href,'zh',view)).searchParams.has('atlas'),false);
+});

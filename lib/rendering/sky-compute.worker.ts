@@ -21,6 +21,8 @@ export interface SkyComputeRequest {
   layer?: "points" | "radiance";
   moving?: boolean;
   scrubbing?: boolean;
+  lensBackground?: boolean;
+  replay?: boolean;
   coarsePixels?: Uint8ClampedArray;
 }
 export interface SkyComputeResult {
@@ -134,7 +136,7 @@ async function compute(request: SkyComputeRequest) {
     }
   }
   const saved=recentFrames.get(frameKey(request));
-  if(saved&&saved.width>=width&&(separation(radiancePosition,position)>1e-9||radianceKey!==[mode,grade].join("|"))){
+  if(saved&&saved.width>=width&&(request.replay||separation(radiancePosition,position)>1e-9||radianceKey!==[mode,grade].join("|"))){
     recentFrames.delete(frameKey(request));recentFrames.set(frameKey(request),saved);
     radiancePosition=saved.position;radianceKey=[mode,grade].join("|");cachedWidth=saved.width;
     radiancePixels=saved.pixels;coarsePixels=saved.coarsePixels;
@@ -142,7 +144,7 @@ async function compute(request: SkyComputeRequest) {
   }
   const nextRadianceKey=[mode,grade].join("|");
   const radianceDistance=separation(radiancePosition,position);
-  if(nextRadianceKey!==radianceKey || cachedWidth<width || radianceDistance>=5 || (width>=384 && radianceDistance>1e-9)) {
+  if(request.replay || nextRadianceKey!==radianceKey || cachedWidth<width || radianceDistance>=5 || (width>=384 && radianceDistance>1e-9)) {
     const generation=++radianceGeneration;
     const visible=mode!=='near-infrared' && !request.moving;
     const supplied=request.coarsePixels?.length===width*height*4?request.coarsePixels:undefined;
@@ -153,7 +155,7 @@ async function compute(request: SkyComputeRequest) {
     } else {
       // Independent background work can show a quick sky before the point catalogue
       // finishes. Yield between strips so an obsolete refinement can be cancelled.
-      const levels = fieldCache ? [width] : request.layer === "radiance" && width > 128 ? [64, 128, width]
+      const levels = fieldCache || request.lensBackground ? [width] : request.layer === "radiance" && width > 128 ? [64, 128, width]
         : request.layer === "radiance" && width > 64 ? [64, width] : [width];
       const cachedSampler=fieldCache?.sample;
       // Retain the precomputed smooth stellar components, but restore the complete

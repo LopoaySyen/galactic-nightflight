@@ -90,12 +90,14 @@ In **Atlas**, select **Orion Nebula M42**. The camera centres on the nebula and 
 
 | Feature | What it does |
 | --- | --- |
-| **Travel through space** | Jump between seven galactic presets or adjust your position with the map, distance and angle controls. Stars are reprojected individually. Use **Copy view link** under **Position** to recall your Galactic position, camera, time and layers. This option is unavailable for Earth and black hole close-ups. |
+| **Travel through space** | Jump between seven galactic presets or adjust your position with the map, distance and angle controls. Stars are reprojected individually. Use **Copy view link** under **Position** to recall your Galactic position, camera, time and layers. Reloading a black-hole close-up or an atlas photograph restores the target and zoom. You can also copy the link from its details. Earth locations are excluded. |
 | **Look and track** | Drag the sky, change the field of view and look toward the galactic centre, outskirts or poles. Enable **Track centre** under **Position** to face the Galactic Centre as you move. Drag the sky to release it. |
 | **Advance time** | Play, pause or reverse motion at 1–100,000 simulated years per real second. Optionally let the observer follow an approximate orbit. |
 | **Observe from Earth** | Choose latitude, longitude and UTC time. Keep your local heading and altitude fixed to watch the sky move as Earth turns. |
 | **Set the atmosphere** | Choose space, a clear Earth-like atmosphere or light haze. Adjust the local star’s altitude and azimuth to compare night, twilight and day. |
-| **Change visual response** | Compare naked-eye, dark-adapted, visible-camera and near-infrared displays. Photographic overlays and immersive enhancement have separate controls. |
+| **Galactic Centre** | Compare estimated visible and near-infrared transmission in **Data**, then visit the nuclear cluster from **Position**. |
+| **Black holes** | Vary the observer angle and spin, inspect a thermal disc or use the source grid to see gravitational deflection. Choosing an atlas object leaves the close-up. Its detail card includes zoom buttons and a field angle that refits the view. |
+| **Change visual response** | Compare naked-eye, dark-adapted, visible-camera and near-infrared displays. In the visible camera, press C to compare subdued colours and stronger midtone contrast at the same extinction. |
 | **Find objects** | Search loaded objects by name or catalogue identifier. Select observed stars, nebulae, clusters and galaxies to inspect available data and sources. |
 | **Favourites** | Use the star button in the details panel to save an object in this browser. Open **Find objects → Favourites** to locate it again from your current viewpoint. |
 | **Deep sky tour** | Explore eight objects, or select a photograph in “All stops”. Exit to restore the previous view and settings. “Explore here” keeps the current view and opens the object details. |
@@ -170,6 +172,7 @@ The program first subtracts the observer's position from each object's position 
 | **Statistical model stars** | 184,320 large-scale tracers plus a local population | The [global model](lib/rendering/model-star-catalog.ts) samples the thin and thick discs, bar, bulge, nuclear region and stellar halo. Away from the Sun a [foreground model](public/data/resolved-foreground.md) adds stars in luminosity bins out to 225 pc from the observer. Simulated stars have no catalogue ID. |
 | **Integrated light and dust** | Three-dimensional emission and extinction | [Local and inner-disc dust maps](public/data/dust-surveys.md) constrain the volume. A model fills gaps. The Data panel compares estimated visible and near-infrared transmission at three distances along your line of sight. |
 | **Extragalactic objects** | Nearby-galaxy catalogue and 2,048 statistical background galaxies | Catalogue targets have observational sources; statistical background objects are not individually identified real galaxies. [Catalogue](lib/rendering/extragalactic-catalog.ts). |
+| **Black holes and lensing** | Sagittarius A*, Cygnus X-1 and M87* | [Kerr ray tracing](public/data/black-hole-physics.md) runs in WebGL or a C++ WebAssembly worker. Disc orientation, spin and accretion settings are illustrative. |
 | **Imagery and terrain** | Astronomical photographs, generated logos and rocky landscapes | Photographs supply image layers; terrain represents a hypothetical planetary environment. [Asset notices](THIRD_PARTY_NOTICES.md). |
 
 These figures describe the current catalogues or models, not the number visible in a particular view or a complete inventory of the Milky Way. Model stars are statistical samples and do not establish real stellar identities.
@@ -214,11 +217,20 @@ node --test tests/*.test.mjs
 
 The final command includes checks of built output, so run it after the build. Alternatively, `npm test` builds the project and runs all tests.
 
+With Playwright CLI installed, you can check the transition from all three black holes to eight atlas photographs against a running local server. Substitute its port below. In an isolated browser context the check verifies the observing site, field of view, painted area of each photograph and removal of the close-up layer.
+
+```bash
+playwright-cli -s=atlas open http://127.0.0.1:5173/observe
+playwright-cli -s=atlas run-code --filename=scripts/check-atlas-navigation.js
+playwright-cli -s=atlas close
+```
+
 ### Project structure
 
 | Location | Contents |
 | --- | --- |
 | [`app/`](app) | Chinese and English homepages, full-screen observatory and interface |
+| [`native/kerr.cpp`](native/kerr.cpp) | Software Kerr ray tracing. The prebuilt module is included. With Zig 0.14.1 on PATH, use `node scripts/build-kerr-wasm.mjs` to rebuild it. |
 | [`lib/physics/`](lib/physics) | Coordinates, distance, photometry, dust and dynamics |
 | [`lib/observation/`](lib/observation) | Human vision, camera response and light-travel calculations |
 | [`lib/rendering/`](lib/rendering) | Projection, catalogues, image compositing, background computation and GPU drawing |

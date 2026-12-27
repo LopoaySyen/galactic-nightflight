@@ -1,11 +1,12 @@
+import { clusterLight, discLight } from "./nuclear-bulge.ts";
 import { type DustSegment, surveyedDensity } from './dust-surveys.ts';
 import { loadSkyBinary } from './sky-assets.ts';
 import type { Vector3 } from "../physics/vector.ts";
-import { BAR_ANGLE_RADIANS, centralDustDensity, type GalacticFieldSample } from "./galaxy-radiance.ts";
+import { BAR_ANGLE_RADIANS, centralDustDensity, sampleGalacticDustDensity, type GalacticFieldSample } from "./galaxy-radiance.ts";
 
 /** A position-independent cache of the existing phenomenological Galactic model.
  * RGB hold thin-disc, thick-disc and bar emissivity; A holds disc dust density.
- * Nuclear starlight and central dust stay analytic, so its 7.5 pc core never
+ * Nuclear starlight and central dust stay analytic, so its 4.2 pc core never
  * gets spread over a roughly 125 pc horizontal cache cell. */
 export const GALAXY_FIELD_CACHE = {
   size: 384,
@@ -28,12 +29,6 @@ export interface GalacticFieldCache {
   height: number;
   sample(position: Vector3, segment?: DustSegment): GalacticFieldSample;
   sampleStellar(position: Vector3): GalacticFieldSample;
-}
-
-export function cachedNuclearEmissivity(position: Vector3, radius = Math.hypot(position.x, position.y)): number {
-  const sphericalRadius = Math.hypot(radius, position.z);
-  return 54 * Math.exp(-radius / 210) * Math.exp(-Math.abs(position.z) / 43)
-    + 1100 / (1 + (sphericalRadius / 7.5) ** 2) ** 1.35;
 }
 
 /** Layout is shared with the GPU. Interpolate encoded values before decoding;
@@ -89,12 +84,16 @@ export function createGalacticFieldCache(data: Uint8Array): GalacticFieldCache {
         const encoded = ((a * (1 - ty) + b * ty) * (1 - tz) + (d * (1 - ty) + e * ty) * tz) / 255;
         return Math.expm1(encoded * config.logRanges[c]) * config.valueScales[c];
       };
+      const clusterEmissivity = clusterLight(position);
       return {
         thinDiscEmissivity: channel(0),
         thickDiscEmissivity: channel(1),
         barBulgeEmissivity: channel(2),
-        nuclearEmissivity: cachedNuclearEmissivity(position),
-        dustRelativeDensity: surveyedDensity(position, channel(3) + centralDustDensity(position), segment),
+        nuclearEmissivity: discLight(position) + clusterEmissivity, clusterEmissivity,
+        // Interpolating a log density biases a long foreground column low.
+        // Resolve that foreground for rays into the small bright cluster.
+        dustRelativeDensity: segment?.resolveForeground ? sampleGalacticDustDensity(position, segment)
+          : surveyedDensity(position, channel(3) + centralDustDensity(position), segment),
       };
     },
     sampleStellar(position) {
@@ -118,11 +117,12 @@ export function createGalacticFieldCache(data: Uint8Array): GalacticFieldCache {
         const horizontalBar = (xBar / 2450) ** 4 + (yBar / 760) ** 4;
         bar *= Math.exp(horizontalBar ** 0.25 - (horizontalBar + (z / 520) ** 4) ** 0.25);
       }
+      const clusterEmissivity = clusterLight(position);
       return {
         thinDiscEmissivity: channel(0) * Math.exp(-z / 300),
         thickDiscEmissivity: channel(1) * Math.exp(-z / 900),
         barBulgeEmissivity: bar,
-        nuclearEmissivity: cachedNuclearEmissivity(position, radius),
+        nuclearEmissivity: discLight(position, radius) + clusterEmissivity, clusterEmissivity,
         dustRelativeDensity: 0,
       };
     },

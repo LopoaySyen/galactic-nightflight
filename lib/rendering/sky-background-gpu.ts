@@ -45,9 +45,15 @@ void main(){
     // Only the angular diffuse field is cached, and only at the exact
     // observer position. Preserve the narrow nuclear peak at full precision.
     float axisDistance=length(cross(observerPosition,sampledDirection));
-    bool nucleus=dot(observerPosition,sampledDirection)<0.0 && axisDistance<160.0;
-    if(settled>0.5 && !nucleus) colour=texture2D(settledSky,uv).rgb;
-    else colour=cachedGalaxy(sampledDirection);
+    // At 1024 samples around the sky, the projected cell size at 64 pc
+    // is only 0.39 pc. Closer to the nucleus the panorama already resolves
+    // the cluster. Blend to live rays around its projected core farther out.
+    float refine = dot(observerPosition,sampledDirection)<0.0
+      ? smoothstep(48.0,96.0,length(observerPosition)) * (1.0-smoothstep(18.0,38.0,axisDistance)) : 0.0;
+    if(settled>0.5){
+      colour=texture2D(settledSky,uv).rgb;
+      if(refine>0.0) colour=mix(colour,cachedGalaxy(sampledDirection),refine);
+    } else colour=cachedGalaxy(sampledDirection);
     // Refine local dust contrast while preserving the moving volume's colour
     // and broad brightness. Adding an RGB residual used to shift both at rest.
     if(refinementWeight>0.0){
@@ -92,7 +98,7 @@ void main(){
 export interface SkyBackgroundGpuRenderer {
   setSky(result: SkyComputeResult):void;
   setFieldCache(cache: GalacticFieldCache):boolean;
-  captureCoarseSky(position:Vector3,mode:ObservationMode,grade:GalaxyColourGrade,width:number):Uint8ClampedArray|null;
+  captureCoarseSky(position:Vector3,mode:ObservationMode,grade:GalaxyColourGrade,width:number,lensBackground?:boolean):Uint8ClampedArray|null;
   render(camera:ViewCamera,width:number,height:number,zenith:Vector3,sun:Vector3,sunAltitude:number,
     atmosphere:AtmospherePreset,mode:ObservationMode,exposure:number,lens?:LensView|null,
     position?:Vector3,grade?:GalaxyColourGrade):boolean;
@@ -141,12 +147,12 @@ export function createSkyBackgroundGpuRenderer(canvas:HTMLCanvasElement):SkyBack
   };
   const renderer:SkyBackgroundGpuRenderer={
     setFieldCache(cache){
-      if(Math.max(cache.width,cache.height)>gl.getParameter(gl.MAX_TEXTURE_SIZE))return false;
+      if(Math.max(cache.width,cache.height,DUST_GRIDS.width,DUST_GRIDS.height)>gl.getParameter(gl.MAX_TEXTURE_SIZE))return false;
       const dust = dustSurveys();
       if (dust) upload(dustTexture,4,dust,DUST_GRIDS.width,DUST_GRIDS.height,gl.LUMINANCE_ALPHA);
       upload(fieldTexture,1,cache.data,cache.width,cache.height);fieldLoaded=true;return true;
     },
-    captureCoarseSky(position,mode,grade,width){
+    captureCoarseSky(position,mode,grade,width,lensBackground){
       if(!fieldLoaded||gl.isContextLost())return null;
       // One small offscreen pass per settled position supplies the residual's
       // baseline. Never read back the live canvas or repeat this during travel.
@@ -186,7 +192,7 @@ export function createSkyBackgroundGpuRenderer(canvas:HTMLCanvasElement):SkyBack
         const bytes=new Uint8Array(width*height*4);gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,bytes);pixels=new Uint8ClampedArray(bytes.buffer);
       }
       gl.bindTexture(gl.TEXTURE_2D,panorama);
-      if(pixels){
+      if(pixels && !lensBackground){
         // Cache one all-sky integral on the GPU for camera-only movement. No
         // readback or interpolation between different observer positions.
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);

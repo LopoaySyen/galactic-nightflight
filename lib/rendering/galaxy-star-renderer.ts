@@ -1,5 +1,5 @@
 import { dustSurveys } from './dust-surveys.ts';
-import { lensedPointImages, type LensView } from '../physics/gravitational-lensing.ts';
+import { lensedPointImages, usesOrbitTable, type LensView } from '../physics/gravitational-lensing.ts';
 import {solarSurveyWeight} from './solar-star.ts';
 import { apparentMagnitude } from "../physics/photometry.ts";
 import { pointSourcePositionAtTime } from "../physics/kinematics.ts";
@@ -58,8 +58,12 @@ export function visitGalaxyPoints(
   finalLimit: number,
   visit: PointVisitor,
   mode: ObservationMode = "camera",
+  lens?: LensView,
 ) {
   const ratio = extinctionRatio(mode);
+  // The shader ignores sources beyond 20 Einstein radii. Reserve extra
+  // faint stars only inside its conservative infinite-distance cone.
+  const aligned = lens && !usesOrbitTable(lens) ? 1/Math.sqrt(1+400*lens.strength) : -1;
   const atOrigin = time===0 && observer.x===-8277 && observer.y===0 && observer.z===0;
   const localWeight = solarSurveyWeight(observer,time);
   const localDimming = localWeight > 0 ? -2.5 * Math.log10(localWeight) : Infinity;
@@ -75,8 +79,11 @@ export function visitGalaxyPoints(
     // Catalogue light has already crossed the reference column. A less
     // dusty path can brighten a real star enough to cross the cut.
     const reference = measured && (!atReference || ratio !== 1) ? currentReferenceExtinction(emitter) : 0;
-    if (uncorrected - reference > preliminaryLimit) continue;
-    const budget = finalLimit - uncorrected + reference;
+    const boost = lens && distance>lens.distance && (aligned<0 ||
+      (position.x-observer.x)*lens.direction.x + (position.y-observer.y)*lens.direction.y +
+      (position.z-observer.z)*lens.direction.z >= aligned*distance);
+    if (uncorrected - reference > preliminaryLimit+(boost?3.1:0)) continue;
+    const budget = boost ? Infinity : finalLimit - uncorrected + reference;
     if (budget < 0) continue;
     // The measured reference is always optical. Apply the selected
     // transmission only to the new ray, including at the solar origin.
@@ -84,7 +91,7 @@ export function visitGalaxyPoints(
       distance < 800 ? 8 : distance < 4_000 ? 12 : 18, (budget + 0.01) / ratio);
     const extinction = ratio * column - reference;
     const apparent = uncorrected + extinction;
-    if (apparent > finalLimit) continue;
+    if (!boost && apparent > finalLimit) continue;
     const rgb = benchmarkLinearRgbFromTemperature(emitter.effectiveTemperatureKelvin);
     const reddening = clamp(extinction / 6, -0.45, 1);
     const red = rgb[0] * (1 + 0.32 * reddening);

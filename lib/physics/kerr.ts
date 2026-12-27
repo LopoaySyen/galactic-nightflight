@@ -16,7 +16,15 @@ export function kerrCircularOrbit(r:number,a:number){
   const omega=1/(r32+a),ut=(1+a/r32)/Math.sqrt(1-3/r+2*a/r32);
   return {energy,angularMomentum,omega,ut};
 }
+let lastDisc: {massSolar:number; spin:number; ratio:number; profile: ReturnType<typeof computeDisc>} | undefined;
+// UI readouts, the auto meter and the GPU all use the same immutable profile.
 export function kerrDiscProfile(massSolar:number,a:number,eddingtonRatio:number){
+  if(lastDisc?.massSolar===massSolar && lastDisc.spin===a && lastDisc.ratio===eddingtonRatio)return lastDisc.profile;
+  const profile=computeDisc(massSolar,a,eddingtonRatio);
+  lastDisc={massSolar,spin:a,ratio:eddingtonRatio,profile};
+  return profile;
+}
+function computeDisc(massSolar:number,a:number,eddingtonRatio:number){
   const inner=kerrIsco(a),efficiency=1-kerrCircularOrbit(inner,a).energy;
   const G=6.67430e-11,c=299792458,mass=massSolar*1.98847e30,sigma=5.670374419e-8;
   const mdot=4*Math.PI*G*mass*1.67262192369e-27/(6.6524587321e-29*c*efficiency)*eddingtonRatio;
@@ -24,12 +32,15 @@ export function kerrDiscProfile(massSolar:number,a:number,eddingtonRatio:number)
   let integral=0,peak=0,previous=0;
   const step=(KERR_OUTER_DISC-inner)/1023;
   for(let i=0;i<1024;i++){
-    const r=inner+i*step,{energy,angularMomentum,omega}=kerrCircularOrbit(r,a),h=1e-4;
-    const derivative=(kerrCircularOrbit(r+h,a).angularMomentum-kerrCircularOrbit(r-h,a).angularMomentum)/(2*h);
-    const integrand=(energy-omega*angularMomentum)*derivative;
+    const r=inner+i*step, root=Math.sqrt(r), r32=r*root, den=r32-3*root+2*a;
+    // Differentiate the circular specific angular momentum analytically.
+    const numerator=r*r-2*a*root+a*a;
+    const derivative=(2*r-a/root-numerator*(.75/r+.75*(root-1/root)/den))/Math.sqrt(r32*den);
+    const energyMinusOmegaL=Math.sqrt(r32*den)/(r32+a);
+    const integrand=energyMinusOmegaL*derivative;
     if(i)integral+=(previous+integrand)*step/2;previous=integrand;
-    const minusOmegaDerivative=1.5*Math.sqrt(r)/(r**1.5+a)**2;
-    const flux=scale*minusOmegaDerivative/(r*(energy-omega*angularMomentum)**2)*Math.max(0,integral);
+    const minusOmegaDerivative=1.5*root/(r32+a)**2;
+    const flux=scale*minusOmegaDerivative/(r*energyMinusOmegaL**2)*Math.max(0,integral);
     const temperature=Math.max(0,flux/sigma)**.25;
     temperatures[i*4]=temperature;temperatures[i*4+3]=1;peak=Math.max(peak,temperature);
   }
@@ -101,32 +112,52 @@ export function traceKerrRay(observer:Vector3,direction:Vector3,a:number,step=.0
   return {ray,hits,captured:false,escaped:false,steps:maxSteps};
 }
 
-/** Same separated null-geodesic system and RK4 as the CPU reference above. */
+/** GPU form of the same separated RK4 system. Keep only the smooth part of
+ * phi during the march. The polar primitive telescopes modulo 2 pi, so it
+ * need only be evaluated at the camera, the equator and the far boundary. */
 export const kerrRayGlsl=`
-vec4 raySlope(vec4 y,float a,float L,float Q,float B){
-  float u=y.x,z=y.z,K=(L-a)*(L-a)+Q,C=a*a-L*L-Q;
-  return vec4(y.y,(C*u+3.0*K*u*u-2.0*a*a*Q*u*u*u)/(B*B),y.w,(C*z-2.0*a*a*z*z*z)/(B*B));
+const float PI = 3.141592653589793;
+struct Orbit {
+  vec4 acceleration;
+  float a, L, invB, A, D, root, polarScale;
+};
+Orbit coefficients(float a, float L, float Q, float B) {
+  float C=a*a-L*L-Q, K=(L-a)*(L-a)+Q;
+  float radical=sqrt(max(0.0,C*C+4.0*a*a*Q));
+  float D=C>0.0 ? 2.0*a*a*Q/max(1e-20,radical+C) : .5*(radical-C);
+  float A=Q>0.0 ? Q/D : 0.0, root=D+a*a*A;
+  return Orbit(vec4(C,3.0*K,2.0*a*a*Q,2.0*a*a)/(B*B),a,L,1.0/B,A,D,root,abs(L)*inversesqrt(max(root,1e-20)));
 }
-float polarPhase(vec4 y,float a,float L,float Q,float B){
-  float C=a*a-L*L-Q,A=2.0*Q/(sqrt(C*C+4.0*a*a*Q)-C),w=L*L/(Q/A+a*a*A);
-  return atan(-B*y.w/sqrt(Q/A+a*a*y.z*y.z),sqrt(w)*y.z);
+float phaseAt(vec4 y, Orbit o){
+  if(o.A<=0.0 || o.L==0.0)return 0.0;
+  float x=o.polarScale*y.z*o.invB*sqrt(o.D+o.a*o.a*y.z*y.z);
+  return sign(o.L)*atan(-y.w,x);
 }
-float phiSlope(vec4 y,float a,float L,float Q,float B){
-  float u=y.x,z=y.z,polar=-L/max(1e-12,1.0-z*z)/B;
-  if(Q>0.0){
-    float C=a*a-L*L-Q,A=2.0*Q/(sqrt(C*C+4.0*a*a*Q)-C),w=L*L/(Q/A+a*a*A);
-    float ratio=clamp((A-z*z)/max(1e-12,1.0-z*z),0.0,1.0);
-    polar=-sign(L)*w*a*a*ratio/(B*max(1e-12,abs(L)+sqrt(w*(Q/A+a*a*z*z))));
-  }
-  return polar-a*(2.0*u-a*L*u*u)/max(1e-9,1.0-2.0*u+a*a*u*u)/B;
+vec4 raySlope(vec4 y,vec4 c){
+  float u=y.x,z=y.z;
+  return vec4(y.y,u*(c.x+u*(c.y-c.z*u)),y.w,z*(c.x-c.w*z*z));
 }
-void advanceRay(inout vec4 y,inout float phi,float h,float a,float L,float Q,float B){
-  vec4 k1=raySlope(y,a,L,Q,B),q=y+k1*h*.5,k2=raySlope(q,a,L,Q,B);
-  vec4 r=y+k2*h*.5,k3=raySlope(r,a,L,Q,B),s=y+k3*h,k4=raySlope(s,a,L,Q,B);
-  phi+=h*(phiSlope(y,a,L,Q,B)+2.0*phiSlope(q,a,L,Q,B)+2.0*phiSlope(r,a,L,Q,B)+phiSlope(s,a,L,Q,B))/6.0;
+float phiSlope(vec4 y,Orbit o){
+  float u=y.x,z=y.z,aa=o.a*o.a;
+  float invSine2=1.0/max(1e-12,1.0-z*z);
+  float polar;
+  if(o.A>0.0) {
+    float ratio=clamp((o.A-z*z)*invSine2,0.0,1.0);
+    polar=-o.L*aa*ratio/(o.root+sqrt(o.root*(o.D+aa*z*z)));
+  } else polar=-o.L*invSine2;
+  return (polar-o.a*u*(2.0-o.a*o.L*u)/max(1e-9,1.0-u*(2.0-aa*u)))*o.invB;
+}
+void advanceRay(inout vec4 y,inout float phi,float h,Orbit o){
+  vec4 k1=raySlope(y,o.acceleration),q=y+k1*h*.5,k2=raySlope(q,o.acceleration);
+  vec4 r=y+k2*h*.5,k3=raySlope(r,o.acceleration),s=y+k3*h,k4=raySlope(s,o.acceleration);
+  phi+=h*(phiSlope(y,o)+2.0*phiSlope(q,o)+2.0*phiSlope(r,o)+phiSlope(s,o))/6.0;
   vec4 next=y+h*(k1+2.0*k2+2.0*k3+k4)/6.0;
-  if(Q>0.0){float delta=polarPhase(next,a,L,Q,B)-polarPhase(y,a,L,Q,B);phi-=sign(L)*atan(sin(delta),cos(delta));}
-  if(L==0.0&&Q>0.0&&y.w*next.w<0.0)phi+=3.141592653589793;
+  if(o.L==0.0&&o.A>0.0&&y.w*next.w<0.0)phi+=PI;
   y=next;
+}
+// Evaluate position and derivative data at the actual disc crossing. A
+// straight chord between two samples visibly stair-steps a grazing orbit.
+float cubic(float p0,float p1,float d0,float d1,float t) {
+  return mix(p0,p1,t)+t*(1.0-t)*mix(d0+p0-p1,p1-p0-d1,t);
 }
 `;

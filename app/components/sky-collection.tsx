@@ -14,11 +14,11 @@ function readCollection() {
   return new Set<string>();
 }
 
-type Collection = { photo:ReactNode; ids: Set<string>; temporary: boolean; toggle: (id: string) => void };
+type Collection = { photo:ReactNode; zoom:ReactNode; ids: Set<string>; temporary: boolean; toggle: (id: string) => void };
 const SavedObjects = createContext<Collection | null>(null);
 export const useSkyCollection = () => useContext(SavedObjects)!;
 
-export function SkyCollection({ children, photo }: { children: ReactNode; photo:ReactNode }) {
+export function SkyCollection({ children, photo, zoom }: { children: ReactNode; photo:ReactNode; zoom:ReactNode }) {
   const [ids, setIds] = useState(readCollection);
   const [temporary, setTemporary] = useState(false);
   useEffect(() => {
@@ -39,14 +39,14 @@ export function SkyCollection({ children, photo }: { children: ReactNode; photo:
       setTemporary(false);
     } catch { setTemporary(true); }
   };
-  return <SavedObjects.Provider value={{ ids, temporary, toggle, photo }}>{children}</SavedObjects.Provider>;
+  return <SavedObjects.Provider value={{ ids, temporary, toggle, photo, zoom }}>{children}</SavedObjects.Provider>;
 }
 
-export function ObjectHeading({ id, children, onClose, closeLabel }: {
-  id: string; children: ReactNode; onClose: () => void; closeLabel: string;
+export function ObjectHeading({ id, children, onClose, closeLabel, action, controls }: {
+  id: string; children: ReactNode; onClose: () => void; closeLabel: string; action?:ReactNode; controls?:boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const { ids, toggle, photo } = useSkyCollection();
+  const { ids, toggle, photo, zoom } = useSkyCollection();
   const en = useObservationLanguage().language === 'en';
   const saved = ids.has(id);
   const label = saved ? (en ? 'Remove from favourites' : '取消收藏') : (en ? 'Add to favourites' : '收藏天体');
@@ -57,7 +57,9 @@ export function ObjectHeading({ id, children, onClose, closeLabel }: {
         setExpanded(!expanded);
       }}>
       <FlightIcon name="down" size={16}/>
-      {expanded ? (en ? 'Show more sky' : '收起资料') : (en ? 'Expand details' : '展开资料')}
+      {controls
+        ? expanded ? (en?'Hide settings':'收起参数') : (en?'Adjust black hole':'调整黑洞参数')
+        : expanded ? (en ? 'Show more sky' : '收起资料') : (en ? 'Expand details' : '展开资料')}
     </button>
     <div className="star-detail-heading">
       <div>{children}</div>
@@ -65,6 +67,10 @@ export function ObjectHeading({ id, children, onClose, closeLabel }: {
       <button className="save-object" type="button" onClick={() => toggle(id)}
         aria-pressed={saved} aria-label={label} title={label}><FlightIcon name="star" size={21}/></button>
       <button type="button" onClick={onClose} aria-label={closeLabel}><FlightIcon name="close" size={18}/></button>
+    </div>
+    <div className="detail-zoom" role="group" aria-label={en?'Field of view':'调整视场角'}>
+      {zoom}
+      {action}
     </div>
   </>;
 }

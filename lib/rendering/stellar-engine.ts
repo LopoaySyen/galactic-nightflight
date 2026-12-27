@@ -1,3 +1,4 @@
+import { lensView } from '../physics/gravitational-lensing.ts';
 import { dustSurveys } from './dust-surveys.ts';
 import type { ObservationMode, PointSourceSample } from './contracts.ts';
 import type { Vector3 } from '../physics/vector.ts';
@@ -58,7 +59,7 @@ export class StellarEngine {
   }
 
   private async stellarField(position: Vector3, time: number, mode: ObservationMode,
-    preview?: (data:Float32Array<ArrayBuffer>)=>void) {
+    preview?: (data:Float32Array<ArrayBuffer>)=>void, lensBackground=false) {
     const measured = !this.includeModel;
     const weight = measured ? 1 : solarSurveyWeight(position,time);
     const gaia = weight > 0 ? this.gaia : undefined;
@@ -72,8 +73,13 @@ export class StellarEngine {
     // for the live parallax between two preparations. Keep the full field
     // near a compact lens where additional magnification is possible.
     const { compactObjects, compactObjectAtTime } = await import('./compact-object-catalog.ts');
-    const lens = compactObjects.some(object=>distance(compactObjectAtTime(object,time).positionParsec,position)<1);
-    const limit = lens ? 16.5 : 13.4;
+    // The resolved Kerr renderer samples the source sky *before*
+    // magnification, cutting at 12.4 mag. The unresolved point-lens
+    // shader needs extra headroom because it applies its cut afterwards.
+    const lens = lensBackground ? undefined : compactObjects
+      .map(object=>lensView(compactObjectAtTime(object,time),position))
+      .find(view=>view && view.distance<1) ?? undefined;
+    const limit = 13.4;
     // Gaia, resolved foreground and Galaxy-wide tracers occupy consecutive
     // sections. Only the first section has identifiers in the Gaia table.
     const capacity = (gaia?.length ?? 0) * STAR_STRIDE + (seed?.length ?? 0);
@@ -83,11 +89,11 @@ export class StellarEngine {
     if (gaia) {
       const rows = new Uint32Array(gaia.length);
       const dim = -2.5 * Math.log10(weight);
-      visitGalaxyPoints(gaia,position,time,limit-dim,lens ? Infinity : limit-dim,
+      visitGalaxyPoints(gaia,position,time,limit-dim,limit-dim,
         (emitter,p,_distance,absolute,extinction,_apparent,rgb) => {
           rows[count] = Number(emitter.id.slice('gaia-dr3-bright-'.length));
           writeStarVertex(vertices,count++,emitter.id,p,position,emitter.velocityKilometresPerSecond,absolute+extinction+dim,rgb);
-        }, mode);
+        }, mode, lens);
       this.rows = rows.subarray(0,count);
     }
     if (measured) return vertices.subarray(0,count*STAR_STRIDE);
@@ -110,10 +116,10 @@ export class StellarEngine {
       vertices = grown;
     }
     this.scratch=vertices;
-    visitGalaxyPoints(modelPopulationEmitters,position,time,limit,lens ? Infinity : limit,
+    visitGalaxyPoints(modelPopulationEmitters,position,time,limit,limit,
       (emitter,p,_distance,absolute,extinction,_apparent,rgb) => {
         writeStarVertex(vertices,count++,emitter.id,p,position,emitter.velocityKilometresPerSecond,absolute+extinction,rgb);
-      }, mode);
+      }, mode, lens);
     return vertices.subarray(0,count*STAR_STRIDE);
   }
 
@@ -140,11 +146,11 @@ export class StellarEngine {
         vertices:buffer.slice(0,count*STAR_STRIDE),galaxies:[]};
     }
     const sameBand = (this.prepared?.mode === "near-infrared") === infrared;
-    const previous = sameBand && this.preparedModel===includeModel && this.preparedGaia===gaia ? this.prepared : undefined;
+    const previous = sameBand && this.prepared?.lensBackground === request.lensBackground && this.preparedModel===includeModel && this.preparedGaia===gaia ? this.prepared : undefined;
     const travel = distance(previous?.position,position);
     const dt = Math.abs((previous?.timeYears ?? 0)-timeYears);
-    const settled = request.width >= 384 && (travel>1e-9 || dt>1e-9);
-    if (!this.catalogueChanged && previous?.mode === mode && previous.catalogueVersion === request.catalogueVersion &&
+    const settled = (request.width >= 384 || request.lensBackground) && (travel>1e-9 || dt>1e-9);
+    if (!request.replay && !this.catalogueChanged && previous?.mode === mode && previous.catalogueVersion === request.catalogueVersion &&
         travel < 1 && dt < 1000 && !settled) return;
     const anchors = this.anchors;
     this.catalogueChanged = false;
@@ -158,7 +164,7 @@ export class StellarEngine {
     if (travel > 0 || dt > 0) {
       const onLocal = preview && travel > 100 && !request.moving
         ? (local:Float32Array<ArrayBuffer>)=>preview({...result(local),partial:true}) : undefined;
-      this.field = await this.stellarField(position,timeYears,mode,onLocal);
+      this.field = await this.stellarField(position,timeYears,mode,onLocal,request.lensBackground);
     }
     this.prepared = request;
     this.preparedModel = includeModel;

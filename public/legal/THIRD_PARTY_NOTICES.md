@@ -48,10 +48,13 @@
 
 ## 三维尘埃图 / Three-dimensional dust maps
 
-`public/data/dust-surveys-v1.bin.gz` combines two reconstructions. The project converts extinction units, differences cumulative distances, resamples and smooths data, crops the grids and encodes their weights. See `public/data/dust-surveys.md` for the method and limitations.
+`public/data/dust-surveys-v2.bin.gz` combines two reconstructions and a model of molecular clouds near the Galactic Centre. The project converts extinction units, differences cumulative distances, resamples and smooths data, crops the grids and encodes their weights. See `public/data/dust-surveys.md` for the method and limitations.
 
 - Gordian Edenhofer, Catherine Zucker, Philipp Frank, Andrew K. Saydjari, Joshua S. Speagle, Douglas Finkbeiner and Torsten Enßlin. [A Parsec-Scale Galactic 3D Dust Map out to 1.25 kpc from the Sun, v1.0](https://doi.org/10.5281/zenodo.8187943). The data are licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - D. J. Marshall, A. C. Robin, C. Reylé, M. Schultheis and S. Picaud (2006), [A&A 453, 635](https://arxiv.org/abs/astro-ph/0604427). This project used the VizieR catalogue access tool, CDS, Strasbourg, France, [J/A+A/453/635, Table 1](https://doi.org/10.26093/cds/vizier.34530635). Source data retain their original rights. See [CDS terms](https://cds.unistra.fr/legals/).
+
+- D. L. Walker et al., [3-D CMZ III, Table 1](https://arxiv.org/abs/2410.17320), and D. R. Lipman et al., [3D CMZ V, Table 1](https://doi.org/10.3847/1538-4357/ae561f). Selected numerical parameters for 31 clouds, with one component per cloud. Depths are inferred. See the [3-D CMZ project](https://centralmolecularzone.github.io/3D_CMZ/).
+- L. Feng et al., [Tails of Gravity](https://arxiv.org/abs/2511.20300), [numerical data](https://github.com/Linjing2021/CMZ_dustSED). Relative column densities within model cloud apertures inform a smoothed, normalized opacity distribution. The FITS file is not included. These references retain their respective rights.
 
 ## 日光之外 / Beyond Daylight
 

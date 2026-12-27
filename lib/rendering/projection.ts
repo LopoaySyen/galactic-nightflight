@@ -6,6 +6,15 @@ import {
 } from "../physics/vector.ts";
 import type { ViewCamera } from "./contracts.ts";
 
+// The Helix spans less than 0.01° from the far edge of the map. Keep
+// several zoom steps beyond the initial fit, including on portrait screens.
+export const minFieldDegrees = .001;
+export const maxFieldDegrees = 140;
+
+export function fieldLabel(value:number) {
+  return value.toFixed(value<.1 ? 3 : value<1 ? 2 : value<10 ? 1 : 0)+'°';
+}
+
 export interface CameraBasis {
   forward: Vector3;
   right: Vector3;
