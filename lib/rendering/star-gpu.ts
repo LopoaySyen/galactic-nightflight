@@ -6,7 +6,9 @@ import type { PreparedGalaxyPointSource } from "./galaxy-star-renderer.ts";
 import type { AtmospherePreset } from "./planet-atmosphere.ts";
 import { daylightVisibilityPenaltyMagnitude } from "./planet-atmosphere.ts";
 import { createCameraBasis } from "./projection.ts";
-import { scintillationGlsl, starScintillationPhase } from "./stellar-scintillation.ts";
+import { scintillationGlsl } from "./stellar-scintillation.ts";
+
+import { packStarVertices, STAR_STRIDE } from './stellar-buffer.ts';
 
 const vertexSource = `precision highp float;
 attribute vec3 position, velocity, colour;
@@ -51,8 +53,8 @@ void main() {
   vec3 spectrum = mode > 2.5 ? vec3(1.0,0.56+colour.r*0.18,0.72+colour.b*0.12) : colour;
   starColour = pow(mix(spectrum,vec3(1.0),white),vec3(1.0/2.2));
   // Only the brightest camera sources resolve a diffraction pattern.
-  if (mode>1.5 && mode<2.5 && allSky<0.5) glint = 1.0-smoothstep(-0.5,3.2,apparent);
-  diameter = (signal > 0.15 ? 14.0 + glint*34.0 : 4.0) * pixelRatio;
+  if (mode>1.5 && mode<2.5 && allSky<0.5) glint = 1.0-smoothstep(-1.0,2.1,apparent);
+  diameter = (signal > 0.15 ? 12.0 + glint*15.0 : 4.0) * pixelRatio;
   gl_PointSize=diameter; gl_Position=vec4(screen,0.0,1.0);
 }`;
 const fragmentSource = `precision highp float;
@@ -63,10 +65,10 @@ void main() {
   vec2 offset=(gl_PointCoord-vec2(0.5))*diameter/pixelRatio;
   float radius=length(offset);
   float core=exp(-0.5*pow(radius/(0.38+0.17*signal),2.0))*pow(signal,0.36);
-  float glow=signal>0.15 ? 0.065*signal*exp(-radius*radius/8.0) : 0.0;
+  float glow=signal>0.15 ? 0.044*signal*exp(-radius*radius/6.0) : 0.0;
   if(glint>0.0) {
     float axis=min(abs(offset.x),abs(offset.y));
-    glow+=glint*signal*(0.24*exp(-radius*0.23)+0.50*exp(-axis*2.4-radius*.16));
+    glow+=glint*signal*(0.13*exp(-radius*0.42)+0.26*exp(-axis*2.7-radius*.26));
   }
   float alpha=clamp((core+glow)*pulse,0.0,1.0);
   if(alpha<0.002) discard;
@@ -74,7 +76,7 @@ void main() {
 }`;
 
 export interface StarGpuRenderer {
-  setSources(sources: readonly PreparedGalaxyPointSource[], origin: Vector3): void;
+  setSources(sources: readonly PreparedGalaxyPointSource[], origin: Vector3, model: Float32Array, timeYears: number): void;
   render(camera: ViewCamera, position: Vector3, timeYears: number, width: number, height: number,
     pixelRatio: number, zenith: Vector3, atmosphere: AtmospherePreset, mode: ObservationMode, exposure: number, sunAltitude: number,
     scintillationTime?: number, scintillationEnabled?: boolean, lens?: LensView | null,allSky?:boolean,distanceCut?:number): boolean;
@@ -110,18 +112,14 @@ export function createStarGpuRenderer(canvas: HTMLCanvasElement): StarGpuRendere
   let origin={x:0,y:0,z:0};
   gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);gl.clearColor(0,0,0,0);
   return {
-    setSources(sources,position){
-      origin=position; epoch=sources[0]?.preparationTimeYears??0; count=sources.length;
-      const data=new Float32Array(count*11);
-      for(let index=0;index<count;index++){
-        const source=sources[index], offset=index*11;
-        data[offset]=source.emitterPositionParsec.x-origin.x;data[offset+1]=source.emitterPositionParsec.y-origin.y;data[offset+2]=source.emitterPositionParsec.z-origin.z;
-        data[offset+3]=source.velocityKilometresPerSecond?.x??0;data[offset+4]=source.velocityKilometresPerSecond?.y??0;data[offset+5]=source.velocityKilometresPerSecond?.z??0;
-        data[offset+6]=source.absoluteVisualMagnitude+source.extinctionMagnitude;
-        data[offset+7]=source.linearRgb[0];data[offset+8]=source.linearRgb[1];data[offset+9]=source.linearRgb[2];
-        data[offset+10]=starScintillationPhase(source.id,index);
-      }
-      gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+    setSources(sources,position,model,timeYears){
+      origin=position; epoch=timeYears;
+      const observed=packStarVertices(sources,position);
+      count=sources.length+model.length/STAR_STRIDE;
+      gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+      gl.bufferData(gl.ARRAY_BUFFER,observed.byteLength+model.byteLength,gl.STATIC_DRAW);
+      gl.bufferSubData(gl.ARRAY_BUFFER,0,observed);
+      gl.bufferSubData(gl.ARRAY_BUFFER,observed.byteLength,model);
     },
     render(camera,position,timeYears,width,height,pixelRatio,zenith,atmosphere,mode,exposure,sunAltitude,scintillationTime=0,scintillationEnabled=false,lens=null,allSky=false,distanceCut=0){
       if(gl.isContextLost()) return false;

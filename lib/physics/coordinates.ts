@@ -41,6 +41,24 @@ export function positionFromRadiusAndAzimuth(
   };
 }
 
+/** Inclination of a position above the Galactic plane, seen from the centre. */
+export function galactocentricLatitudeDegrees(position: Vector3) {
+  return Math.atan2(position.z, planarRadiusParsec(position)) * 180 / Math.PI;
+}
+
+export function positionFromGalactocentricAngles(
+  radiusParsec: number, azimuthDegrees: number, latitudeDegrees: number,
+): Vector3 {
+  const latitude = latitudeDegrees * Math.PI / 180;
+  const position = positionFromRadiusAndAzimuth(
+    radiusParsec * Math.cos(latitude), azimuthDegrees, radiusParsec * Math.sin(latitude),
+  );
+  // Preserve the exact fiducial axes, including the Sun's reference position.
+  if (azimuthDegrees % 180 === 0) position.y = 0;
+  if (Math.abs(azimuthDegrees) === 90) position.x = 0;
+  return position;
+}
+
 export function updateRadiusPreservingAzimuth(
   currentPositionParsec: Vector3,
   nextRadiusParsec: number,

@@ -3,9 +3,10 @@ import catalog from '../../public/music/catalog.json' with { type: 'json' };
 export type SoundtrackZone = 'core' | 'disc' | 'solar' | 'outer';
 export type Soundtrack = {
   id: string; title: string; titleEn: string; zone: SoundtrackZone;
-  bpm: number; meter: number; durationSeconds: number; src: string; character: string;
+  bpm: number; meter: number; durationSeconds: number; src: string; byteLength: number; character: string;
 };
 export const soundtracks = catalog as Soundtrack[];
+export const streamUrl = (track: Soundtrack) => '/api' + track.src;
 export const themePositionKey = 'nightflight-theme-position';
 export const openingTheme = soundtracks.find(track => track.id === '14-first-light')!;
 export const DEFAULT_MUSIC_VOLUME = .12;

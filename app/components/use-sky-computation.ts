@@ -9,14 +9,16 @@ import type { GalacticFieldCache } from "@/lib/rendering/galaxy-field-cache";
 export function useSkyComputation(emitters: PointSourceSample[], position: Vector3,
   timeYears: number, mode: ObservationMode, grade: GalaxyColourGrade, moving: boolean,
   fieldCache:GalacticFieldCache|null=null,
-  captureCoarseSky?:(request:SkyComputeRequest)=>Uint8ClampedArray|null) {
+  captureCoarseSky?:(request:SkyComputeRequest)=>Uint8ClampedArray|null,
+  referenceSky = false, includeModel = true, gaia?: {buffer:ArrayBuffer; excluded:number[]}) {
   const [result, setResult] = useState<SkyComputeResult | null>(null);
   const [points, setPoints] = useState<SkyPointResult | null>(null);
   const [state, setState] = useState<"updating" | "ready" | "failed">("updating");
   const pointsWorkerRef = useRef<Worker | null>(null);
   const radianceWorkerRef = useRef<Worker | null>(null);
   const fieldCacheRef=useRef(fieldCache);
-  const changedAtRef=useRef(0);
+  const referenceRef=useRef(referenceSky);
+  const settlingRef=useRef(false);
   const captureRef=useRef(captureCoarseSky);
   useEffect(()=>{captureRef.current=captureCoarseSky;},[captureCoarseSky]);
   const latestRef = useRef<SkyComputeRequest | null>(null);
@@ -28,11 +30,12 @@ export function useSkyComputation(emitters: PointSourceSample[], position: Vecto
     // Separate queues: a large point catalogue must never delay the dust preview.
     const queues = (["points", "radiance"] as const).map(layer => ({layer,
       worker:new Worker(new URL("../../lib/rendering/sky-compute.worker.ts", import.meta.url),{type:"module"}),
-      active:null as SkyComputeRequest|null, sentKey:"", ready:false, failed:false, cancelled:false,
+      active:null as SkyComputeRequest|null, last:null as SkyComputeRequest|null, sentKey:"", ready:false, failed:false, cancelled:false,
     }));
     pointsWorkerRef.current=queues[0].worker;
     radianceWorkerRef.current=queues[1].worker;
     const key=(request:SkyComputeRequest,layer:"points"|"radiance")=>
+      layer==="radiance" && referenceRef.current ? [request.mode,request.grade,"solar"].join("|") :
       [request.position.x,request.position.y,request.position.z,request.mode,request.width,
         layer==="points"?request.timeYears:request.grade,layer==="points"?request.catalogueVersion:fieldCacheRef.current?1:0].join("|");
     const report=()=>setState(queues.some(queue=>queue.failed)?"failed":queues.every(queue=>queue.ready)?"ready":"updating");
@@ -40,8 +43,9 @@ export function useSkyComputation(emitters: PointSourceSample[], position: Vecto
       const latest=latestRef.current;if(!latest)return;
       for(const queue of queues){
         if(queue.failed)continue;
-        const waitingForStop=queue.layer==="radiance"&&!!fieldCacheRef.current&&
-          (latest.moving||performance.now()-changedAtRef.current<250);
+        const sky = queue.layer === "radiance";
+        const reference = sky && referenceRef.current;
+        const waitingForStop = sky && !reference && !!fieldCacheRef.current && (latest.moving || settlingRef.current);
         if(queue.active){
           const previous=queue.active;
           const moved=Math.hypot(previous.position.x-latest.position.x,previous.position.y-latest.position.y,previous.position.z-latest.position.z);
@@ -52,12 +56,23 @@ export function useSkyComputation(emitters: PointSourceSample[], position: Vecto
           }
           continue;
         }
-        if(waitingForStop){queue.ready=true;continue;}
         const nextKey=key(latest,queue.layer);
-        if(queue.sentKey===nextKey)continue;
+        if (queue.sentKey===nextKey) { queue.ready=true; continue; }
+        if (waitingForStop) { queue.ready=!!latest.moving; continue; }
+        // During continuous motion WebGL advances positions from the last
+        // prepared epoch. Refresh dust at the same travel/time thresholds
+        // used by the point engine, then do one exact solve when stopped.
+        const prior = queue.last;
+        if (!sky && latest.moving && prior && prior.mode===latest.mode && prior.catalogueVersion===latest.catalogueVersion &&
+          Math.abs(prior.timeYears-latest.timeYears)<1000 &&
+          Math.hypot(prior.position.x-latest.position.x, prior.position.y-latest.position.y, prior.position.z-latest.position.z)<1) {
+          queue.ready=true;
+          continue;
+        }
         queue.sentKey=nextKey;queue.ready=false;queue.cancelled=false;
-        const coarsePixels=queue.layer==="radiance"&&fieldCacheRef.current?captureRef.current?.(latest):null;
+        const coarsePixels=sky&&!reference&&fieldCacheRef.current?captureRef.current?.(latest):null;
         queue.active={...latest,layer:queue.layer,coarsePixels:coarsePixels??undefined};
+        if (reference) { queue.active.moving=false; queue.active.width=384; }
         queue.worker.postMessage(queue.active,coarsePixels?[coarsePixels.buffer]:[]);
       }
       report();
@@ -72,21 +87,27 @@ export function useSkyComputation(emitters: PointSourceSample[], position: Vecto
           queue.active?.mode===desired.mode && (queue.layer==='points'?queue.active?.catalogueVersion===desired.catalogueVersion:queue.active?.grade===desired.grade);
         if(message.kind==="points"){if(fresh)setPoints(message);return;}
         if(message.kind==="preview"){
-          if(fresh&&!fieldCacheRef.current)setResult(previous=>previous&&previous.mode===message.mode&&previous.grade===message.grade&&previous.width>message.width?previous:message);
+          if (fresh && !fieldCacheRef.current) setResult(previous => {
+            if (!previous || previous.mode!==message.mode || previous.grade!==message.grade ||
+                previous.width <= message.width) return message;
+            const a=previous.position, b=message.position;
+            // Keep a sharper frame only when it actually depicts this location.
+            return Math.hypot(a.x-b.x, a.y-b.y, a.z-b.z)<5 ? previous : message;
+          });
           return;
         }
         if(message.kind==="radiance"&&fresh)setResult(message);
         if(message.kind==="failed")queue.failed=true;
         const latest=latestRef.current;
         queue.ready=!!latest && queue.sentKey===key(latest,queue.layer) && message.kind!=="failed" && message.width>=latest.width;
+        if(queue.layer==="points" && message.kind!=="failed")queue.last=queue.active;
         queue.active=null;
         if(!queue.ready)queue.sentKey="";
         report();pumpRef.current();
       };
       queue.worker.onerror=()=>{queue.failed=true;queue.active=null;report();};
     }
-    const timer=window.setInterval(()=>pumpRef.current(),80);
-    return()=>{window.clearInterval(timer);for(const queue of queues)queue.worker.terminate();pointsWorkerRef.current=null;radianceWorkerRef.current=null;};
+    return()=>{pumpRef.current=()=>{};for(const queue of queues)queue.worker.terminate();pointsWorkerRef.current=null;radianceWorkerRef.current=null;};
   }, []);
 
   useEffect(()=>{
@@ -98,14 +119,34 @@ export function useSkyComputation(emitters: PointSourceSample[], position: Vecto
   },[fieldCache]);
 
   useEffect(()=>{
+    if (!gaia) return;
+    // Structured clone a single time. The main thread retains the compact
+    // table for direct object lookups, even when offline.
+    pointsWorkerRef.current?.postMessage({gaiaData:gaia.buffer,excluded:gaia.excluded});
     versionRef.current++;
-    pointsWorkerRef.current?.postMessage({catalogue:emitters, includeModel:true});
-  },[emitters]);
+  },[gaia]);
+
   useEffect(()=>{
-    const previous=latestRef.current;
-    if(!previous||previous.position.x!==position.x||previous.position.y!==position.y||previous.position.z!==position.z||previous.mode!==mode||previous.grade!==grade||previous.moving!==moving)changedAtRef.current=performance.now();
+    versionRef.current++;
+    pointsWorkerRef.current?.postMessage({catalogue:emitters, includeModel});
+  },[emitters,includeModel]);
+  // Coalesce scrubbing into one high-resolution refinement after the last
+  // change. No timer runs at rest or while the volume is being displayed live.
+  useEffect(()=>{
+    settlingRef.current = !!fieldCache && !moving && !referenceSky;
+    if (!settlingRef.current) return;
+    const timer=window.setTimeout(()=>{
+      settlingRef.current=false;
+      pumpRef.current();
+    },220);
+    return ()=>window.clearTimeout(timer);
+  },[position.x,position.y,position.z,mode,grade,moving,fieldCache,referenceSky]);
+
+  useEffect(()=>{
+    referenceRef.current = referenceSky;
     latestRef.current={id:++sequenceRef.current,position,timeYears,mode,grade,
       moving,width:moving?128:384,catalogueVersion:versionRef.current};
-  },[emitters,position,timeYears,mode,grade,moving]);
+    pumpRef.current();
+  },[emitters,includeModel,gaia,position,timeYears,mode,grade,moving,fieldCache,referenceSky]);
   return {result,points,state};
 }

@@ -28,6 +28,14 @@ export function dotProduct(left: Vector3, right: Vector3): number {
   return left.x * right.x + left.y * right.y + left.z * right.z;
 }
 
+export function crossProduct(left: Vector3, right: Vector3): Vector3 {
+  return {
+    x: left.y * right.z - left.z * right.y,
+    y: left.z * right.x - left.x * right.z,
+    z: left.x * right.y - left.y * right.x,
+  };
+}
+
 export function vectorLength(vector: Vector3): number {
   return Math.hypot(vector.x, vector.y, vector.z);
 }

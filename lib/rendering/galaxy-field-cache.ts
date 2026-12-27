@@ -1,3 +1,4 @@
+import { loadSkyBinary } from './sky-assets.ts';
 import type { Vector3 } from "../physics/vector.ts";
 import { BAR_ANGLE_RADIANS, type GalacticFieldSample } from "./galaxy-radiance.ts";
 
@@ -133,17 +134,9 @@ let loading: Promise<GalacticFieldCache> | undefined;
  * decoded volume serves every observer position, mode and viewing direction. */
 export function loadGalacticFieldCache(): Promise<GalacticFieldCache> {
   if (!loading) {
-    loading = (async () => {
-      const response = await fetch(GALAXY_FIELD_CACHE.path, { cache: "force-cache" });
-      if (!response.ok || !response.body) throw new Error("The Galactic field cache could not be loaded.");
-      let bytes = new Uint8Array(await response.arrayBuffer());
-      // Vite serves .gz with Content-Encoding:gzip, which fetch already decodes.
-      // Static hosts may serve the same asset as application/gzip instead.
-      if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
-        bytes = new Uint8Array(await new Response(new Response(bytes).body!.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
-      }
-      return createGalacticFieldCache(bytes);
-    })().catch(error => { loading = undefined; throw error; });
+    loading = loadSkyBinary(GALAXY_FIELD_CACHE.path)
+      .then(data => createGalacticFieldCache(new Uint8Array(data)))
+      .catch(error => { loading = undefined; throw error; });
   }
   return loading;
 }

@@ -2,7 +2,7 @@ import {Body, Equator, HelioVector, Observer, ObserverVector, RotateVector, Rota
 import {equatorialDirectionToGalactic} from './observed-star-catalog.ts';
 import {sunStar} from './solar-star.ts';
 import {pointSourcePositionAtTime} from '../physics/kinematics.ts';
-import {addVector, dotProduct, normalizeVector, scaleVector, type Vector3} from '../physics/vector.ts';
+import {addVector, crossProduct, dotProduct, normalizeVector, scaleVector, type Vector3} from '../physics/vector.ts';
 import type {LocalFrame} from './local-frame.ts';
 
 export const AU_KILOMETRES=149597870.7;
@@ -26,13 +26,17 @@ export function earthObservation(settings:EarthSettings,galacticYears=0){
   const rotation=Rotation_HOR_EQJ(time,site);
   const axis=(x:number,y:number,z:number)=>normalizeVector(eqToGalactic(RotateVector(rotation,new Vector(x,y,z,time))));
   // Astronomy Engine HOR is north / west / up, a right-handed frame.
-  const frame:LocalFrame={xAxis:axis(1,0,0),yAxis:axis(0,1,0),zenith:axis(0,0,1)};
+  // The catalogue rotation has rounded coefficients. Orthogonalise against
+  // local up once, so successive horizon-relative turns cannot drift.
+  const zenith = axis(0,0,1);
+  const west = normalizeVector(crossProduct(zenith, axis(1,0,0)));
+  const frame:LocalFrame={xAxis:crossProduct(west,zenith),yAxis:west,zenith};
   const offsetAu=eqToGalactic(addVector(HelioVector(Body.Earth,time),ObserverVector(time,site,false)));
   const observerPosition=addVector(pointSourcePositionAtTime(sunStar,galacticYears),scaleVector(offsetAu,1/AU_PER_PARSEC));
   const altitudeDegrees=Math.asin(Math.max(-1,Math.min(1,dotProduct(sunDirection,frame.zenith))))/rad;
   const azimuthDegrees=(Math.atan2(-dotProduct(sunDirection,frame.yAxis),dotProduct(sunDirection,frame.xAxis))/rad+360)%360;
   const angularRadiusDegrees=Math.asin(695700/(sun.dist*AU_KILOMETRES))/rad;
-  return {observerPosition,sunDirection,frame,altitudeDegrees,azimuthDegrees,angularRadiusDegrees,distanceAu:sun.dist};
+  return {settings,observerPosition,sunDirection,frame,altitudeDegrees,azimuthDegrees,angularRadiusDegrees,distanceAu:sun.dist};
 }
 export type EarthObservation=ReturnType<typeof earthObservation>;
 

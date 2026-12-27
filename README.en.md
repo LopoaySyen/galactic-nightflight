@@ -43,25 +43,25 @@ The website is publicly accessible. No installation is required.
 
 ## Interface in action
 
-The observatory supports English and Chinese. Switch language at the top right without resetting your viewpoint, position or simulation time. The screenshots and operation demonstrations below use the English interface.
+The observatory supports English and Chinese. Switch language at the top right to keep the current view, position and time. The screenshots below show the English interface.
 
 The website’s Getting started section includes recorded demonstrations. Only the visible, selected demo plays, with a still-image option: [Look around](public/guide/en/look.gif) · [Change position](public/guide/en/move.gif) · [Find an object](public/guide/en/inspect.gif).
 
 ### Move to another part of the galaxy
 
-Open “Position” at the bottom and choose “Inner galaxy”. The screenshot shows the completed jump: six presets appear on the right, and the observer coordinates have changed at the lower left. Position controls determine where you are; the left-hand direction buttons determine where you look.
+Open **Position** and choose **Inner galaxy**. The marker and coordinates follow your new position. Use **View** to turn the camera independently.
 
 [![Position jump: Inner galaxy selected, with updated observer coordinates and sky](public/guide/en/position-jump.jpg)](public/guide/en/position-jump.jpg)
 
 ### Adjust atmosphere and display brightness
 
-Open “View” and scroll to “Display exposure” and “Planetary atmosphere”. Adjust display brightness, choose space, clear sky or haze, and set the horizon tilt. Twilight controls are further down the panel.
+In **Optics → Atmosphere**, choose space, clear sky or haze. Adjust the horizon tilt and explore twilight. Use the **Camera** tab to change exposure.
 
-[![Observation settings: display-exposure slider, three atmosphere options and horizon tilt](docs/images/en/atmosphere.jpg)](docs/images/en/atmosphere.jpg)
+[![Atmosphere controls for haze, horizon and twilight](docs/images/en/atmosphere.jpg)](docs/images/en/atmosphere.jpg)
 
 ### Search for a star and inspect its data
 
-Select “Search objects” on the left and enter “Sirius”. Choosing the result centres the star and opens its measured catalogue information: identifiers, distance, magnitude, estimated temperature and distance from the current observer.
+Open **Search** and enter “Sirius”. Select the result to see the current distance and estimated apparent magnitude above the catalogue values. Move to another location and compare the two sets of readings.
 
 <table>
   <tr>
@@ -69,16 +69,18 @@ Select “Search objects” on the left and enter “Sirius”. Choosing the res
     <td width="50%"><strong>Locate it and inspect its data</strong></td>
   </tr>
   <tr>
-    <td><a href="docs/images/en/object-search.jpg"><img src="docs/images/en/object-search.jpg" width="480" alt="Searching for Sirius by its English name returns its catalogue identity" /></a></td>
+    <td><a href="docs/images/en/object-search.jpg"><img src="docs/images/en/object-search.jpg" width="480" alt="Sirius in the search results" /></a></td>
     <td><a href="public/guide/en/star-details.jpg"><img src="public/guide/en/star-details.jpg" width="480" alt="Sirius selected with observed catalogue data and current distance in the side panel" /></a></td>
   </tr>
 </table>
 
-Click either image to read it at full size. Search also accepts English names and identifiers from loaded catalogues.
+Click either image for a larger view. Search accepts English and Chinese names and supported catalogue identifiers.
+
+The visible-light camera starts at zero exposure compensation. In **Optics → Camera**, compare **Enhanced** with **Observational**. Choose **Optics → Layers → Catalogue only** to include the full Gaia bright sample and remove statistical point sources. The diffuse Milky Way remains a model.
 
 ### Explore a nebula and its image source
 
-In “View”, choose “Orion Nebula · Close-up”. The camera view opens with the object's distance, alternative names and a link to the original image. Catalogue targets also include star clusters and galaxies.
+In **Atlas**, select **Orion Nebula M42**. The camera centres on the nebula and the details panel shows its distance, aliases and original image source. Clusters and galaxies are also available.
 
 [![Orion Nebula camera close-up with English object description and distances](docs/images/en/nebula-details.jpg)](docs/images/en/nebula-details.jpg)
 
@@ -88,10 +90,11 @@ In “View”, choose “Orion Nebula · Close-up”. The camera view opens with
 
 | Feature | What it does |
 | --- | --- |
-| **Travel through space** | Jump between six presets or adjust your position with the galactic map and distance controls. Stars are reprojected individually. |
+| **Travel through space** | Jump between seven galactic presets or adjust your position with the map, distance and angle controls. Stars are reprojected individually. |
 | **Look and track** | Drag the sky, change the field of view and look toward the galactic centre, outskirts or poles. Centre lock keeps your view directed at the centre as you move. |
 | **Advance time** | Play, pause or reverse motion at 1–100,000 simulated years per real second. Optionally let the observer follow an approximate orbit. |
-| **Set the atmosphere** | Choose space, a clear Earth-like atmosphere or light haze. Adjust the local illuminating star's altitude and azimuth to compare night, twilight and day. |
+| **Observe from Earth** | Choose latitude, longitude and UTC time. Keep your local heading and altitude fixed to watch the sky move as Earth turns. |
+| **Set the atmosphere** | Choose space, a clear Earth-like atmosphere or light haze. Adjust the local star’s altitude and azimuth to compare night, twilight and day. |
 | **Change visual response** | Compare naked-eye, dark-adapted, visible-camera and near-infrared displays. Photographic overlays and immersive enhancement have separate controls. |
 | **Find objects** | Search loaded objects by name or catalogue identifier. Select observed stars, nebulae, clusters and galaxies to inspect available data and sources. |
 | **Favourites** | Use the star button in the details panel to save an object in this browser. Open **Find objects → Favourites** to locate it again from your current viewpoint. |
@@ -104,22 +107,23 @@ The opening scene combines ESO/S. Brunier’s Milky Way panorama with a simulate
 
 ## Start observing
 
-1. **Look around.** Open the [observatory](https://nightflight.xelope.fun/observe?lang=en). Drag to turn, then pinch or scroll to zoom. A brief hint appears on your first visit. Open “Tutorial” in the bottom toolbar for a seven-step guide.
-2. **Change position and compare the sky.** Open “Position” and move from the solar neighbourhood to the inner disc or above the plane. Buttons on the left change where you look; the position panel changes where you are.
-3. **Choose your observing conditions.** Open “View” to adjust visual response, twilight and atmosphere. Start with time paused to compare parallax, then play to explore motion.
+1. **Look around.** Open the [observatory](https://nightflight.xelope.fun/observe?lang=en). Drag to turn, pinch or scroll to zoom. Tap the field of view to reset it. Use the question mark to reopen the tutorial.
+2. **Change position.** Open **Position** and move from the solar neighbourhood to the inner disc. Drag the map to return to the disc plane, then adjust the angle to move above or below it.
+3. **Choose observing conditions.** Use **Optics** to adjust response, twilight and atmosphere. Pause time to compare parallax, then play to explore motion. Tap the clock readout to change speed.
 
-### Six starting points
+### Seven galactic starting points
 
 | Preset / interface label | What to explore |
 | --- | --- |
-| **Solar neighbourhood** | Begin with a familiar sky; search and inspect observed stars. |
+| **Solar neighbourhood** | Find and inspect catalogue stars in a familiar sky. |
 | **Inner galaxy** | Move inward and compare the directions and brightness of nearby stars. |
 | **Near the bulge** | Look into the central region from slightly above the plane. |
 | **Outer disc** | Look back from the outskirts and compare foreground stars with integrated light. |
-| **Above the disc** | Leave the disc and examine the galactic band's shape and dust obscuration. |
-| **Far side** | Observe from the opposite side of the Sun's galactic position. |
+| **Above the disc** | Leave the disc and examine the galactic band and dust lanes. |
+| **Below the disc** | Look up from the other side to compare dust and spiral arms. |
+| **Far side** | Look across the galaxy from the side opposite the Sun. |
 
-These presets define galactic coordinates. The planetary terrain is a hypothetical observing environment.
+**Position** also includes **Earth**, with local horizon coordinates and a separate calendar clock. The terrain is illustrative and does not depict the selected geographic location.
 
 To start the tour, open `/observe?lang=en&tour=m42` on your site. Each stop lasts 18 seconds. With the sky focused, press Space to pause or resume and use the left and right arrows to change stops. Dragging or zooming pauses the tour. The URL stores the selected stop. Opening it again starts from the default observing position.
 
@@ -134,7 +138,7 @@ To start the tour, open `/observe?lang=en&tour=m42` on your site. Each stop last
 | `Esc` | Close search or object selection |
 | Arrow keys, `+` / `-` | Turn or zoom while the sky canvas has focus |
 | “Track centre” | Track the galactic centre during travel or time playback |
-| “Tutorial” | Reopen the tutorial; completion is saved in the current browser |
+| “Tutorial” | Reopen the tutorial. Completion is saved in the current browser. |
 
 Turn off centre lock to look freely. If you cannot find an object, check whether it is in the loaded catalogue and above the current horizon.
 
@@ -163,7 +167,7 @@ The program first subtracts the observer's position from each object's position 
 | --- | --- | --- |
 | **Observed bright stars** | 7,369 stars with usable distances | A processed Yale Bright Star Catalogue subset with Hipparcos distances fills the bright end. [Provenance](public/data/bright-star-catalog-source.json). |
 | **Gaia observations** | 69,421 stars | A bright subset of Gaia Data Release 3 (DR3), with three position and three velocity components. [Selection and provenance](public/data/gaia-dr3-bright-6d-source.json). |
-| **Statistical model stars** | 73,728 fixed sources | Parameterized thin disc, thick disc, bar and bulge, nuclear region and stellar halo populations retain positions and velocities. [Implementation](lib/rendering/model-star-catalog.ts). |
+| **Statistical model stars** | 184,320 fixed sources | Parameterized thin disc, thick disc, bar and bulge, nuclear region and stellar halo populations retain positions and velocities. [Implementation](lib/rendering/model-star-catalog.ts). |
 | **Integrated light and dust** | Three-dimensional emission and absorption integration | Accumulates unresolved starlight along each viewing ray, including dust absorption and reddening. [Implementation](lib/rendering/galaxy-radiance.ts). |
 | **Extragalactic objects** | Nearby-galaxy catalogue and 2,048 statistical background galaxies | Catalogue targets have observational sources; statistical background objects are not individually identified real galaxies. [Catalogue](lib/rendering/extragalactic-catalog.ts). |
 | **Imagery and terrain** | Astronomical photographs, generated logos and rocky landscapes | Photographs supply image layers; terrain represents a hypothetical planetary environment. [Asset notices](THIRD_PARTY_NOTICES.md). |
@@ -191,7 +195,12 @@ npm ci
 npm run dev
 ~~~
 
-The development server prints its local address. Required catalogue subsets and images are included; no astronomy-service key or database is needed.
+The development server prints its local address. The repository contains the required catalogue subsets and images. No astronomy-service key or database is needed.
+
+### Data services and sky caches
+
+- Name and identifier search runs in the browser. The edge service returns a compact Gaia magnitude index at `/api/gaia/v1/magnitudes.bin` and a single record by sample number. Selecting **Catalogue only** loads the Gaia positions and velocities on demand. The renderer omits known duplicates in the nearby supplement. Picking resolves the original sample row locally. The `/api/music/` endpoint supports byte ranges for seeking.
+- The initial view uses [three-band radiance and statistical point data](scripts/build-observer-sky.mjs). Projection, atmosphere and exposure are applied at runtime. After changing galactic emissivity, stellar populations or extinction, run `node scripts/build-observer-sky.mjs`. Use `--bands-only` or `--points-only` for a single affected file. When updating a cached dataset, change its version in the generator and loader together.
 
 ### Check and build
 
@@ -212,6 +221,7 @@ The final command includes checks of built output, so run it after the build. Al
 | [`lib/physics/`](lib/physics) | Coordinates, distance, photometry, dust and dynamics |
 | [`lib/observation/`](lib/observation) | Human vision, camera response and light-travel calculations |
 | [`lib/rendering/`](lib/rendering) | Projection, catalogues, image compositing, background computation and GPU drawing |
+| [`worker/`](worker) | Cloudflare entry point, Gaia catalogue service and music streaming |
 | [`lib/landing/`](lib/landing) | Homepage copy, navigation and star-flight effects |
 | [`public/`](public) | Catalogues, provenance, logos, photographs and terrain |
 | [`tests/`](tests) | Physics, interaction logic, architecture and built-output checks |

@@ -87,23 +87,22 @@ vec3 cachedGalaxy(vec3 direction) {
   float gain = observation > 2.5 ? 188.0 : observation > 1.5 ? 190.0 : observation > 0.5 ? 135.0 : 105.0;
   float exposureScale = observation > 2.5 ? 0.00007 : observation > 1.5 ? 0.000052 : observation > 0.5 ? 0.000028 : 0.000018;
   float blackPoint = observation > 2.5 ? 0.008 : observation > 1.5 ? 0.006 : observation > 0.5 ? 0.004 : 0.003;
-  vec3 colour = clamp((1.0 - exp(-radiance * exposureScale) - blackPoint) / (1.0 - blackPoint), 0.0, 1.0);
+  vec3 colour;
+  if (observation > 1.5 && observation < 2.5) {
+    vec3 signal = max(vec3(0.0), radiance * vec3(0.92,1.0,1.32) * exposureScale - blackPoint) / (1.0 - blackPoint);
+    colour = 1.0 - inversesqrt(1.0 + 2.0 * signal);
+  } else {
+    colour = clamp((1.0 - exp(-radiance * exposureScale) - blackPoint) / (1.0 - blackPoint), 0.0, 1.0);
+  }
   if (observation > 0.5 && observation < 1.5) {
     float luminance = dot(colour,vec3(0.24,0.66,0.1));
     colour = 0.08 * colour + 0.92 * luminance;
   }
   if (observation > 1.5 && observation < 2.5) {
-    colour *= vec3(0.86,1.0,1.45);
     float luminance = dot(colour,vec3(0.24,0.66,0.1));
-    float saturation = mix(0.58,1.12,immersive);
-    colour = clamp(luminance + vec3(saturation,saturation-0.08,saturation+0.12)*(colour-luminance)
-      + vec3(0.0,0.0,immersive*0.002*(1.0-luminance)),0.0,1.0);
-    if (immersive > 0.5) {
-      float highlight = smoothstep(0.14,0.46,luminance);
-      colour.rg *= vec2(0.42,0.73)+vec2(0.88,0.37)*highlight;
-      colour.b += luminance*(0.66-0.55*highlight);
-      colour = clamp(colour,0.0,1.0);
-    }
+    float saturation = mix(0.58,0.9,immersive)*(1.0-smoothstep(0.52,0.74,luminance));
+    float toe = 0.68 + 0.50*smoothstep(0.03,0.202,luminance)-0.18*smoothstep(0.20,0.49,luminance);
+    colour = clamp(toe * (luminance + saturation * (colour-luminance)),0.0,1.0);
   }
   if (observation > 2.5) {
     float luminance = dot(colour,vec3(0.5,0.34,0.16));

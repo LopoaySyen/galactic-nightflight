@@ -4,6 +4,27 @@ import {observerPresets,cameraFacingGalacticCentre} from '../lib/rendering/obser
 import {projectDirectionPerspective} from '../lib/rendering/projection.ts';
 import {rememberObservationTutorial,shouldShowObservationTutorial,tutorialStorageKey} from '../lib/rendering/observation-tutorial.ts';
 
+import {galactocentricRadiusParsec,galactocentricLatitudeDegrees,galactocentricAzimuthDegrees,
+  positionFromGalactocentricAngles} from '../lib/physics/coordinates.ts';
+import {spiralArmPhase,spiralArmField} from '../lib/rendering/galaxy-radiance.ts';
+
+test('the map follows the emissivity ridges and its angular controls preserve distance',()=>{
+  for (const radius of [2400,4900,8277,13260,17000]) {
+    for (let i=0;i<4;i++) {
+      const phase=spiralArmPhase(radius)+i*Math.PI/2;
+      assert.ok(spiralArmField(radius,phase)>.99);
+      assert.ok(spiralArmField(radius,phase+Math.PI/4)<.01);
+    }
+    for (const az of [-180,-64,0,90,179.9]) for (const alt of [-89.9,-45,0,19.8,89.9]) {
+      const p=positionFromGalactocentricAngles(radius,az,alt);
+      assert.ok(Math.abs(galactocentricRadiusParsec(p)-radius)<1e-9);
+      assert.ok(Math.abs(galactocentricAzimuthDegrees(p)-az)<1e-9);
+      assert.ok(Math.abs(galactocentricLatitudeDegrees(p)-alt)<1e-9);
+    }
+  }
+  assert.deepEqual(positionFromGalactocentricAngles(8277,-180,0),observerPresets[0].position);
+});
+
 const initialCamera={azimuthDegrees:37,elevationDegrees:22,horizontalFieldOfViewDegrees:48};
 function assertCentreIsCentred(position,camera){
   const projected=projectDirectionPerspective({x:-position.x,y:-position.y,z:-position.z},camera,1440,900);

@@ -105,14 +105,13 @@ export function projectGroundTexturePixels(
 export function projectPlanetTerrainPixels(
   panorama: GroundTextureRaster, ground: GroundTextureRaster, camera: ViewCamera,
   width: number, height: number, inclinationDegrees: number, daylight: number,
-  exposureStops = 0, frame:LocalFrame=planetaryFrame(inclinationDegrees), immersive=false,
+  exposureStops = 0, frame:LocalFrame=planetaryFrame(inclinationDegrees),
 ): Uint8ClampedArray {
   const pixels = new Uint8ClampedArray(width * height * 4);
   const basis = createCameraBasis(camera);
   const tangent = Math.tan(camera.horizontalFieldOfViewDegrees * Math.PI / 360);
   const illumination = (0.09 + 0.86 * daylight) * 2 ** (exposureStops * 0.45);
-  const nightTint = immersive ? (1 - daylight) ** 5 : 0;
-  const lighting = [.28, 1.15, 2.25].map(gain => illumination * (1 + gain * nightTint));
+  const lighting = [illumination, illumination, illumination];
   const smoothstep = (a: number, b: number, x: number) => {
     const t = clamp((x-a)/(b-a), 0, 1); return t*t*(3-2*t);
   };

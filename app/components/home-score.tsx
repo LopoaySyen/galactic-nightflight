@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { FlightIcon } from './flight-icon';
-import { openingTheme, themePositionKey } from '@/lib/audio/soundtrack-selection';
+import { openingTheme, streamUrl, themePositionKey } from '@/lib/audio/soundtrack-selection';
 
 const onClient = () => () => {};
 
@@ -33,7 +33,7 @@ export function HomeScore({ en }: { en: boolean }) {
     catch (reason) { if (!(reason instanceof Error && reason.name === 'AbortError')) setError(true); }
   };
   return <button className="nf-score" type="button" disabled={!ready} aria-pressed={playing} onClick={toggle}>
-    <audio ref={audio} preload="none" src={openingTheme.src} onPlaying={() => setPlaying(true)}
+    <audio ref={audio} preload="none" src={streamUrl(openingTheme)} onPlaying={() => setPlaying(true)}
       onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} onError={() => { setError(true); setPlaying(false); }}/>
     <span className="nf-score-button"><FlightIcon name={playing ? 'pause' : 'play'} size={16}/></span>
     <span><small>{error ? (en ? 'Retry playback' : '点击重试') : playing ? (en ? 'Pause theme' : '暂停主题曲') : (en ? 'Play theme' : '试听主题曲')}</small>

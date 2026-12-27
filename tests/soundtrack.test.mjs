@@ -15,7 +15,8 @@ test('the complete piano collection, opening theme and interlude are local and d
     if(track.id === '15-drift') assert.equal(track.durationSeconds, 72);
     else assert.ok(track.durationSeconds > 120);
     const file = new URL('../public' + track.src, import.meta.url);
-    assert.ok(statSync(file).size > 2_000_000);
+    assert.equal(statSync(file).size,track.byteLength);
+    assert.ok(track.byteLength > 2_000_000);
     assert.equal(readFileSync(file).subarray(0, 3).toString(), 'ID3');
   }
 });
@@ -90,6 +91,7 @@ test('music is enabled by default and starts automatically when the browser perm
   assert.equal(h.player.state.volume, DEFAULT_MUSIC_VOLUME);
   h.player.startAutomatically(); await settle();
   assert.equal(h.player.state.status, 'playing');
+  assert.equal(h.audios[0].src,'/api'+h.player.state.track.src);
   assert.equal(h.gains[0].gain.value, .12);
   h.player.setVolume(.23); h.player.setMuted(true);
   assert.equal(h.gains[0].gain.value, 0);

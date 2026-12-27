@@ -4,17 +4,44 @@ import { useObservationLanguage } from './observation-language';
 import {useDeferredValue,useEffect,useMemo,useRef,useState} from 'react';
 import {savedSkyObjects,searchSkyObjects,type SkySearchEntry} from '@/lib/rendering/sky-search';
 import { useSkyCollection } from './sky-collection';
+import type { PointSourceSample } from '@/lib/rendering/contracts';
 import { FlightIcon } from './flight-icon';
-export function SkySearch({index,loading,failed,onSelect,onClose}:{index:readonly SkySearchEntry[];loading:boolean;failed:boolean;onSelect:(entry:SkySearchEntry)=>void;onClose:()=>void}){
+export function SkySearch({index,gaia,gaiaRecord,loading,failed,onSelect,onClose}:{index:readonly SkySearchEntry[];gaia?: Float32Array;gaiaRecord?:(row:number)=>PointSourceSample|undefined;loading:boolean;failed:boolean;onSelect:(entry:SkySearchEntry, star?:PointSourceSample)=>void;onClose:()=>void}){
   const { t, language } = useObservationLanguage();
   const en = language === 'en';
   const { ids, temporary } = useSkyCollection();
   const [savedOnly, setSavedOnly] = useState(false);
   const [query,setQuery]=useState(''),[active,setActive]=useState(0);
   const deferredQuery=useDeferredValue(query);
-  const scope = useMemo(() => savedOnly ? savedSkyObjects(index, ids) : index, [savedOnly,index,ids]);
-  const results=useMemo(()=>savedOnly && !deferredQuery.trim() ? scope : searchSkyObjects(scope,deferredQuery),[savedOnly,scope,deferredQuery]);
-  const status = savedOnly && !ids.size ? (en ? 'Use the star on an object’s details to save it here.' : '点亮天体资料右上角的星标，就能在这里找到它。')
+  const scope = useMemo(() => savedOnly ? savedSkyObjects(index, ids, gaia) : index, [savedOnly,index,ids,gaia]);
+  const results=useMemo(()=>savedOnly && !deferredQuery.trim() ? scope : searchSkyObjects(scope,deferredQuery,12,savedOnly ? undefined : gaia),[savedOnly,scope,deferredQuery,gaia]);
+  const lookup=useRef<AbortController|null>(null);
+  const [fetching, setFetching]=useState<'idle'|'loading'|'failed'>('idle');
+  const resetLookup = () => {
+    lookup.current?.abort();
+    setFetching('idle');
+  };
+  useEffect(()=>()=>lookup.current?.abort(),[]);
+  const choose = async (entry:SkySearchEntry) => {
+    resetLookup();
+    const row = /^gaia-dr3-bright-(\d+)$/.exec(entry.id)?.[1];
+    if (!row) { onSelect(entry); return; }
+    const local=gaiaRecord?.(Number(row));
+    if (local) { onSelect(entry,local); return; }
+    const controller = lookup.current = new AbortController();
+    setFetching('loading');
+    try {
+      const response = await fetch('/api/gaia/v1/'+row,{signal:controller.signal});
+      if (!response.ok) throw new Error('Gaia record unavailable');
+      const star:PointSourceSample = await response.json();
+      if (!controller.signal.aborted) onSelect(entry, star);
+    } catch {
+      if (!controller.signal.aborted) setFetching('failed');
+    }
+  };
+  const status = fetching==='loading' ? (en ? 'Reading Gaia observation…' : '正在读取 Gaia 观测记录…')
+    : fetching==='failed' ? (en ? 'Could not load this record. Select it to retry.' : '这条星表记录未能载入，点选可重试。')
+    : savedOnly && !ids.size ? (en ? 'Use the star on an object’s details to save it here.' : '点亮天体资料右上角的星标，就能在这里找到它。')
     : loading ? t('星表载入中，已载入的天体可以先搜。')
     : failed ? t('部分星表未能载入；当前搜索已载入的数据。')
     : savedOnly && temporary ? (en ? 'Available until you leave this page.' : '浏览器无法保存收藏，仅在本次页面中可用。')
@@ -31,27 +58,27 @@ export function SkySearch({index,loading,failed,onSelect,onClose}:{index:readonl
     else if (row.bottom > bounds.bottom) list.scrollTop += row.bottom - bounds.bottom;
   }, [current, deferredQuery]);
   return <section className="sky-search" role="search" aria-label={t("搜索恒星与深空天体")}>
-    <div className="sky-search-heading"><div><span>{t("从名字，抵达星空")}</span><h2>{t("寻找天体")}</h2></div><button type="button" onClick={onClose} aria-label={t("关闭天体搜索")}>×</button></div>
+    <div className="sky-search-heading"><div><span>{t("从名字，抵达星空")}</span><h2>{t("寻找天体")}</h2></div><button type="button" onClick={onClose} aria-label={t("关闭天体搜索")}><FlightIcon name="close" size={18}/></button></div>
     <label htmlFor="sky-search-input">{t("中文名、英文名或星表编号")}</label>
     <input ref={inputRef} id="sky-search-input" type="search" autoComplete="off" spellCheck={false} placeholder={t("天狼星、Sirius、依巴谷 32349…")}
       role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="sky-search-results" aria-activedescendant={results.length?`sky-result-${current}`:undefined}
-      value={query} onChange={event=>{setQuery(event.target.value);setActive(0);}} onKeyDown={event=>{
+      value={query} onChange={event=>{resetLookup();setQuery(event.target.value);setActive(0);}} onKeyDown={event=>{
         if(event.nativeEvent.isComposing)return;
         if(event.key==='ArrowDown'&&results.length){event.preventDefault();setActive(Math.min(current+1,results.length-1));}
         if(event.key==='ArrowUp'&&results.length){event.preventDefault();setActive(Math.max(0,current-1));}
-        if(event.key==='Enter'&&!event.nativeEvent.isComposing){event.preventDefault();if(!pending&&results[current])onSelect(results[current]);}
+        if(event.key==='Enter'&&!event.nativeEvent.isComposing){event.preventDefault();if(!pending&&results[current])void choose(results[current]);}
         if(event.key==='Escape'){event.preventDefault();event.stopPropagation();onClose();}
       }}/>
     <div className="search-collection" role="group" aria-label={en ? 'Search in' : '搜索范围'}>
       {[false,true].map(favourites => <button type="button" key={String(favourites)} aria-pressed={savedOnly === favourites}
-        onClick={() => { setSavedOnly(favourites); setActive(0); listRef.current?.scrollTo(0,0); }}>
+        onClick={() => { resetLookup();setSavedOnly(favourites); setActive(0); listRef.current?.scrollTo(0,0); }}>
         {favourites ? <><FlightIcon name="star" size={15}/>{en ? 'Favourites' : '我的收藏'} · {ids.size}</> : (en ? 'All objects' : '全部天体')}
       </button>)}
     </div>
     <p className="sky-search-status" role="status">{pending?t('正在匹配…'):status}</p>
     <ul id="sky-search-results" ref={listRef} role="listbox" aria-label={t("匹配的天体")} aria-busy={pending}>
       {results.map((entry,i)=><li key={`${entry.kind}-${entry.id}`} role="presentation"><button id={`sky-result-${i}`} type="button" role="option" tabIndex={-1} aria-selected={i===current}
-        onMouseDown={event=>event.preventDefault()} onMouseEnter={()=>setActive(i)} onClick={()=>onSelect(entry)}>
+        onMouseDown={event=>event.preventDefault()} onMouseEnter={()=>setActive(i)} onClick={()=>void choose(entry)}>
         <span className="sky-result-kind">{entry.kind==='star'?t('恒星'):t(entry.subtitle)}</span><span className="sky-result-name"><strong>{language==='en'&&entry.titleEn?entry.titleEn:t(entry.title)}</strong><small>{language==='en'&&entry.subtitleEn?entry.subtitleEn:t(entry.subtitle)}</small></span><span className="sky-result-action">{!savedOnly && ids.has(entry.id) && <FlightIcon name="star" size={14}/>}{t("定位")}</span>
       </button></li>)}
     </ul>

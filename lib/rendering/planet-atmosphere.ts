@@ -72,7 +72,6 @@ export function applyAtmosphereToViewPixels(
   observationMode: ObservationMode,
   width: number,
   height: number,
-  immersive = false,
 ): Uint8ClampedArray {
   if (atmospherePreset === "space") return pixels;
   const basis = createCameraBasis(camera);
@@ -82,6 +81,9 @@ export function applyAtmosphereToViewPixels(
   const tangentVertical = tangentHorizontal * (height / width);
   const twilightStrength = clamp((sunAltitudeDegrees + 18) / 18, 0, 1);
   const daylightStrength = clamp((sunAltitudeDegrees + 6) / 24, 0, 1);
+  // Twilight overlaps the daylight ramp, avoiding a black sky at civil dusk.
+  // The contribution vanishes below astronomical twilight and in full daylight.
+  const dusk = (twilightStrength * (1 - daylightStrength)) ** 2;
   const celestialContrast =
     10 ** (-0.4 * daylightVisibilityPenaltyMagnitude(sunAltitudeDegrees, atmospherePreset));
   const hazeStrength = atmospherePreset === "earth-hazy" ? 1.55 : 1;
@@ -134,18 +136,17 @@ export function applyAtmosphereToViewPixels(
       const redTransmission = 10 ** (-0.4 * opticalMagnitude * redFactor);
       const greenTransmission = 10 ** (-0.4 * opticalMagnitude * greenFactor);
       const blueTransmission = 10 ** (-0.4 * opticalMagnitude * blueFactor);
-      const nightTint = immersive && observationMode === 'camera' ? 1 - twilightStrength : 0;
-      const horizonGlow =
-        hazeStrength *
-        Math.exp(-altitudeDegrees / 7.5) *
-        (0.035 + twilightStrength * (0.18 + 0.82 * sunwardScattering)) +
-        nightTint * .62 * Math.exp(-altitudeDegrees / 3.8);
-      const airglow = 0.008 * hazeStrength * Math.exp(-altitudeDegrees / 28) +
-        nightTint * 1.08 * Math.exp(-altitudeDegrees / 12);
-      const daylightSky =
-        daylightStrength *
-        (0.34 + 0.66 * Math.sqrt(clamp(Math.sin((altitudeDegrees * Math.PI) / 180), 0, 1)));
-      const solarHalo = daylightStrength * sunwardScattering ** 2;
+      // Both camera grades see the same atmosphere. No synthetic city light.
+      const horizonGlow = hazeStrength * Math.exp(-altitudeDegrees / 7.5) *
+        (0.035 + twilightStrength * (1 - .8 * daylightStrength) * (0.18 + 0.82 * sunwardScattering));
+      const airglow = 0.008 * hazeStrength * Math.exp(-altitudeDegrees / 28);
+      // Relative daylight display model. Longer columns scatter more light
+      // into the line of sight and desaturate the sky near the horizon.
+      const path = 1 - Math.exp(-.14 * hazeStrength * (airMass-1) - .32 * (hazeStrength-1));
+      const daylightSky = daylightStrength * (.82 + .18 * cosineFromSun * cosineFromSun);
+      const solarHalo = daylightStrength * (1-.64*path) *
+        (.46*sunwardScattering + .54/(1 + 60*(1-cosineFromSun)));
+      const residualSky = dusk * (1 + .65*sunwardScattering);
       const twilightRed = nearInfrared ? 22 : 75;
       const twilightGreen = nearInfrared ? 17 : 42;
       const twilightBlue = nearInfrared ? 18 : 23;
@@ -153,9 +154,9 @@ export function applyAtmosphereToViewPixels(
         Math.round(
           pixels[offset] * redTransmission * celestialContrast +
             horizonGlow * twilightRed +
-            airglow * 13 +
-            daylightSky * 54 +
-            solarHalo * 95,
+            airglow * 13 + residualSky * 19 +
+            daylightSky * (41 + 140*path) +
+            solarHalo * 115,
         ),
         0,
         255,
@@ -164,9 +165,9 @@ export function applyAtmosphereToViewPixels(
         Math.round(
           pixels[offset + 1] * greenTransmission * celestialContrast +
             horizonGlow * twilightGreen +
-            airglow * 24 +
-            daylightSky * 94 +
-            solarHalo * 76,
+            airglow * 24 + residualSky * 43 +
+            daylightSky * (89 + 108*path) +
+            solarHalo * 93,
         ),
         0,
         255,
@@ -175,9 +176,9 @@ export function applyAtmosphereToViewPixels(
         Math.round(
           pixels[offset + 2] * blueTransmission * celestialContrast +
             horizonGlow * twilightBlue +
-            airglow * 38 +
-            daylightSky * 158 +
-            solarHalo * 44,
+            airglow * 38 + residualSky * 91 +
+            daylightSky * (155 + 57*path) +
+            solarHalo * 57,
         ),
         0,
         255,

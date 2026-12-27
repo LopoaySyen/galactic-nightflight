@@ -1,3 +1,5 @@
+import {unpackStellarField} from '../lib/rendering/stellar-buffer.ts';
+const models = ({vertices,position,timeYears}) => unpackStellarField(vertices,position,timeYears);
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Worker } from 'node:worker_threads';
@@ -13,7 +15,7 @@ test('background sky computation returns transferable pixels and prepared catalo
   `, {eval:true});
   try {
     const response = new Promise((resolve,reject) => { let points; worker.on('message', message => { if(message.kind==='points') points=message; else resolve({...message,sources:points?.sources,galaxies:points?.galaxies}); }); worker.once('error',reject); });
-    worker.postMessage({catalogue:[{id:'worker-observed-test',positionParsec:{x:-8267,y:0,z:0},absoluteVisualMagnitude:1,effectiveTemperatureKelvin:5800,role:'observed-bright-star'}]});
+    worker.postMessage({includeModel:true,catalogue:[{id:'worker-observed-test',positionParsec:{x:-8267,y:0,z:0},absoluteVisualMagnitude:1,effectiveTemperatureKelvin:5800,role:'observed-bright-star'}]});
     worker.postMessage({id:42,position:{x:-8277,y:0,z:0},timeYears:0,mode:'camera',grade:'observational',width:64,catalogueVersion:1});
     const result = await response;
     assert.equal(result.id,42);
@@ -46,23 +48,34 @@ test('travel near the reported central position keeps stars and retains the shar
     const initial={id:1,position:{x:-166,y:1.5,z:0},timeYears:0,mode:'camera',grade:'observational',width:64,catalogueVersion:1};
     const first=await request(initial);
     assert.deepEqual(first.map(message=>message.kind),['points','radiance']);
-    assert.ok(first[0].sources.filter(source=>source.apparentVisualMagnitude<12.4).length>1000);
+    assert.ok(models(first[0]).filter(source=>source.apparentVisualMagnitude<12.4).length>1000);
     const playback=await request({...initial,id:2,timeYears:32,width:32});
     assert.deepEqual(playback.map(message=>message.kind),['ack']);
     assert.equal(playback[0].width,64,'playing must not replace a sharper cached sky with a blurred one');
     const moved=await request({...initial,id:3,position:{x:-173,y:1.5,z:0},timeYears:2000,width:32});
     assert.deepEqual(moved.map(message=>message.kind),['points','radiance']);
     assert.equal(moved[0].position.x,-173);
-    assert.ok(moved[0].sources.filter(source=>source.apparentVisualMagnitude<12.4).length>1000);
-    assert.equal(moved[0].sources[0].preparationTimeYears,2000);
-    assert.notEqual(moved[0].sources[0].distanceParsec,first[0].sources[0].distanceParsec);
-    worker.postMessage({catalogue:[{id:'new-target',positionParsec:{x:-172,y:1.5,z:0},
-      absoluteVisualMagnitude:1,effectiveTemperatureKelvin:5800,role:'observed-bright-star'}],includeModel:true});
+    assert.ok(models(moved[0]).filter(source=>source.apparentVisualMagnitude<12.4).length>1000);
+    assert.equal(models(moved[0])[0].preparationTimeYears,2000);
+    assert.notEqual(models(moved[0])[0].distanceParsec,models(first[0])[0].distanceParsec);
+    const selectedStar={id:'new-target',positionParsec:{x:-172,y:1.5,z:0},
+      absoluteVisualMagnitude:1,effectiveTemperatureKelvin:5800,role:'observed-bright-star'};
+    worker.postMessage({catalogue:[selectedStar],includeModel:true});
     const selected=await request({...initial,id:4,position:moved[0].position,timeYears:2000,width:32,catalogueVersion:2,layer:'points'});
     assert.deepEqual(selected.map(message=>message.kind),['points','ack']);
     assert.equal(selected[0].sources[0].id,'new-target');
     assert.equal(selected[0].sources.length,moved[0].sources.length+1);
-    assert.deepEqual(selected[0].sources[1],moved[0].sources[0]);
+    assert.deepEqual(selected[0].vertices,moved[0].vertices);
+    worker.postMessage({catalogue:[selectedStar],includeModel:false});
+    const measured=await request({...initial,id:5,position:moved[0].position,timeYears:2000,width:32,catalogueVersion:3,layer:'points'});
+    assert.equal(measured[0].vertices.length,0);
+    assert.deepEqual(measured[0].sources,selected[0].sources);
+    assert.ok(measured[0].galaxies.length>0);
+    assert.ok(measured[0].galaxies.every(g=>g.evidence==='catalogued-local-group'));
+    worker.postMessage({catalogue:[selectedStar],includeModel:true});
+    const restored=await request({...initial,id:6,position:moved[0].position,timeYears:2000,width:32,catalogueVersion:4,layer:'points'});
+    assert.deepEqual(restored[0].vertices,selected[0].vertices);
+    assert.deepEqual(restored[0].galaxies,selected[0].galaxies);
   } finally { await worker.terminate(); }
 });
 

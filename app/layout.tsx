@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import "./nightflight.css";
+import "./observatory.css";
 
 export const metadata: Metadata = {
   metadataBase: new URL(

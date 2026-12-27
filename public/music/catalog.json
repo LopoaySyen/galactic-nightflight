@@ -8,6 +8,7 @@
     "meter": 4,
     "durationSeconds": 140.0,
     "src": "/music/01-stellar-tides-reverie.mp3",
+    "byteLength": 2801708,
     "character": "温暖琴音 · 星潮舒展"
   },
   {
@@ -19,6 +20,7 @@
     "meter": 3,
     "durationSeconds": 137.71,
     "src": "/music/02-golden-orbits-reverie.mp3",
+    "byteLength": 2755733,
     "character": "轻缓三拍 · 温柔回旋"
   },
   {
@@ -30,6 +32,7 @@
     "meter": 4,
     "durationSeconds": 149.14,
     "src": "/music/03-nebula-lanterns-reverie.mp3",
+    "byteLength": 2984567,
     "character": "疏落灯影 · 低柔和声"
   },
   {
@@ -41,6 +44,7 @@
     "meter": 4,
     "durationSeconds": 142.91,
     "src": "/music/04-heart-of-light-reverie.mp3",
+    "byteLength": 2859701,
     "character": "暖光渐盛 · 安静回落"
   },
   {
@@ -52,6 +56,7 @@
     "meter": 4,
     "durationSeconds": 141.23,
     "src": "/music/05-spiral-letters-reverie.mp3",
+    "byteLength": 2826273,
     "character": "琴句问答 · 远行与回望"
   },
   {
@@ -63,6 +68,7 @@
     "meter": 3,
     "durationSeconds": 141.6,
     "src": "/music/06-dust-sails-reverie.mp3",
+    "byteLength": 2833577,
     "character": "稀疏琴音 · 轻风过帆"
   },
   {
@@ -74,6 +80,7 @@
     "meter": 4,
     "durationSeconds": 136.44,
     "src": "/music/07-blue-crossing-reverie.mp3",
+    "byteLength": 2730655,
     "character": "两岸琴音 · 轻声相望"
   },
   {
@@ -85,6 +92,7 @@
     "meter": 4,
     "durationSeconds": 136.44,
     "src": "/music/08-small-blue-home-reverie.mp3",
+    "byteLength": 2730663,
     "character": "温柔摇曳 · 归家回应"
   },
   {
@@ -96,6 +104,7 @@
     "meter": 3,
     "durationSeconds": 136.14,
     "src": "/music/09-leaves-in-starlight-reverie.mp3",
+    "byteLength": 2724398,
     "character": "柔软三拍 · 叶间微风"
   },
   {
@@ -107,6 +116,7 @@
     "meter": 4,
     "durationSeconds": 152.0,
     "src": "/music/10-breathing-shore-tides.mp3",
+    "byteLength": 3041525,
     "character": "柔软琴句 · 潮来潮往"
   },
   {
@@ -118,6 +128,7 @@
     "meter": 4,
     "durationSeconds": 142.91,
     "src": "/music/11-distant-snow-reverie.mp3",
+    "byteLength": 2859707,
     "character": "孤远琴音 · 缓缓飘落"
   },
   {
@@ -129,6 +140,7 @@
     "meter": 4,
     "durationSeconds": 149.14,
     "src": "/music/12-unanswered-light-reverie.mp3",
+    "byteLength": 2984575,
     "character": "未尽琴句 · 更长的安静"
   },
   {
@@ -140,6 +152,7 @@
     "meter": 3,
     "durationSeconds": 152.87,
     "src": "/music/13-last-lighthouse-reverie.mp3",
+    "byteLength": 3059288,
     "character": "远处五度 · 最后的归音"
   },
   {
@@ -151,6 +164,7 @@
     "meter": 6,
     "durationSeconds": 144,
     "src": "/music/14-first-light.mp3",
+    "byteLength": 4610180,
     "character": "钢琴与弦乐 · 夜航主题曲"
   },
   {
@@ -162,6 +176,7 @@
     "meter": 4,
     "durationSeconds": 72,
     "src": "/music/15-drift.mp3",
+    "byteLength": 2306389,
     "character": "拨弦与中提琴 · 间奏"
   }
 ]

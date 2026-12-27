@@ -44,6 +44,7 @@ export const nearbyStars: PointSourceSample[] = records.map(record => {
   };
 });
 
+export const replacedGaiaRows = records.flatMap(record => record.replacesGaiaId ? [Number(record.replacesGaiaId.split('-').at(-1))] : []);
 const replacedIds = new Set(records.flatMap(record => [record.id, ...(record.replacesGaiaId ? [record.replacesGaiaId] : [])]));
 
 /** Share one merged catalogue between rendering, lookup and selection. */

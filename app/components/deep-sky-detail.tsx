@@ -13,7 +13,7 @@ export function DeepSkyDetail({target,observer,onClose,onCentre}:{target:DeepSky
     </ObjectHeading>
     <p>{language==='en'&&target.descriptionEn?target.descriptionEn:t(target.description)}</p>
     {target.image?.redshift?<dl><div><dt>{language==='en'?'Source redshift':'背景源红移'}</dt><dd>{target.image.redshift}</dd></div><div><dt>{language==='en'?'Angular-diameter distance for projection':'用于投影的角直径距离'}</dt><dd>{number(referenceDistance/1e6)} Mpc</dd></div></dl>:<>
-    <p className="object-unit-note">{t("光年是光在一年中传播的距离。下列数值越大表示越远，没有优劣之分；参考距离从太阳附近计算，当前距离从你的观察位置计算。")}</p>
+    <p className="object-unit-note">{language==='en'?'Reference distance is measured from the solar neighbourhood. The second reading follows your position.':'参考距离从太阳邻域算起，当前距离随你的位置变化。'}</p>
     <dl><div><dt>{t("采用的参考距离")}</dt><dd>{t("约 ")}{number(referenceDistance*3.26156)}{t(" 光年")}</dd></div>
       <div className="star-detail-current"><dt>{t("距当前观察者")}</dt><dd>{t("约 ")}{number(distance*3.26156)}{t(" 光年")}</dd></div></dl>
     </>}

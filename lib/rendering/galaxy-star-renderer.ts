@@ -1,5 +1,4 @@
 import { lensedPointImages, type LensView } from '../physics/gravitational-lensing.ts';
-import { projectRelativePositionToSky, relativePositionParsec } from "../physics/coordinates.ts";
 import { apparentMagnitude } from "../physics/photometry.ts";
 import { pointSourcePositionAtTime } from "../physics/kinematics.ts";
 import type { Vector3 } from "../physics/vector.ts";
@@ -39,81 +38,81 @@ export interface PreparedGalaxyPointSource {
   preparationTimeYears: number;
 }
 
-/**
- * Runs geometry, motion, photometry and the three-dimensional dust integral.
- * The result is independent of the camera, so looking around does not repeat
- * tens of thousands of line-of-sight integrations.
- */
+type PointVisitor = (emitter: PointSourceSample, position: Vector3, distance: number,
+  absolute: number, extinction: number, apparent: number, colour: readonly [number,number,number]) => void;
+
+/** Share motion, extinction and photometry between the pickable catalogue
+ * and direct GPU packing. No camera-dependent culling belongs here. */
+export function visitGalaxyPoints(
+  emitters: readonly PointSourceSample[],
+  observer: Vector3,
+  time: number,
+  preliminaryLimit: number,
+  finalLimit: number,
+  visit: PointVisitor,
+) {
+  const solarSeparation = Math.hypot(observer.x + 8277, observer.y, observer.z);
+  const blend = clamp((solarSeparation - 100) / 900, 0, 1);
+  const localWeight = 1 - blend ** 2 * (3 - 2 * blend);
+  const localDimming = localWeight > 0 ? -2.5 * Math.log10(localWeight) : Infinity;
+  for (const emitter of emitters) {
+    if (emitter.solarNeighbourhoodOnly && localWeight <= 0) continue;
+    const position = pointSourcePositionAtTime(emitter, time);
+    const distance = Math.hypot(position.x-observer.x, position.y-observer.y, position.z-observer.z);
+    if (!(distance > 1e-8)) continue;
+    const absolute = emitter.absoluteVisualMagnitude + (emitter.solarNeighbourhoodOnly ? localDimming : 0);
+    const uncorrected = apparentMagnitude(absolute, distance, 0);
+    const measured = emitter.role === "observed-bright-star";
+    const atReference = measured && solarSeparation===0 && time===0;
+    // Catalogue light has already crossed the reference column. A less
+    // dusty path can brighten a real star enough to cross the cut.
+    const reference = measured && !atReference ? currentReferenceExtinction(emitter) : 0;
+    if (uncorrected - reference > preliminaryLimit) continue;
+    const budget = finalLimit - uncorrected + reference;
+    if (budget < 0) continue;
+    const extinction = atReference ? 0 : integrateVisualExtinctionMagnitude(observer, position,
+      distance < 800 ? 8 : distance < 4_000 ? 12 : 18, budget + 0.01) - reference;
+    const apparent = uncorrected + extinction;
+    if (apparent > finalLimit) continue;
+    const rgb = benchmarkLinearRgbFromTemperature(emitter.effectiveTemperatureKelvin);
+    const reddening = clamp(extinction / 6, -0.45, 1);
+    const red = rgb[0] * (1 + 0.32 * reddening);
+    const green = rgb[1] * (1 - 0.08 * reddening);
+    const blue = rgb[2] * (1 - 0.58 * reddening);
+    const maximum = Math.max(red, green, blue, 1e-8);
+    visit(emitter, position, distance, absolute, extinction, apparent, [red/maximum,green/maximum,blue/maximum]);
+  }
+}
+
 export function prepareGalaxyPointSources(
   emitters: readonly PointSourceSample[],
-  observerPositionParsec: Vector3,
+  observer: Vector3,
   preliminaryMagnitudeLimit = 13.8,
   simulationTimeYears = 0,
 ): PreparedGalaxyPointSource[] {
   const preparedSources: PreparedGalaxyPointSource[] = [];
-  const solarSeparation = Math.hypot(observerPositionParsec.x + 8277, observerPositionParsec.y, observerPositionParsec.z);
-  const blendCoordinate = clamp((solarSeparation - 100) / 900, 0, 1);
-  const localCatalogueWeight = 1 - blendCoordinate ** 2 * (3 - 2 * blendCoordinate);
-  for (const emitter of emitters) {
-    if (emitter.solarNeighbourhoodOnly && localCatalogueWeight <= 0) continue;
-    const catalogueMagnitude = emitter.solarNeighbourhoodOnly ? -2.5 * Math.log10(localCatalogueWeight) : 0;
-    const emitterPositionParsec = pointSourcePositionAtTime(
-      emitter,
-      simulationTimeYears,
-    );
-    const relativePosition = relativePositionParsec(
-      emitterPositionParsec,
-      observerPositionParsec,
-    );
-    const distanceParsec = Math.hypot(
-      relativePosition.x,
-      relativePosition.y,
-      relativePosition.z,
-    );
-    if (!(distanceParsec > 1e-8)) continue;
-    const unextinguishedMagnitude = apparentMagnitude(
-      emitter.absoluteVisualMagnitude + catalogueMagnitude,
-      distanceParsec,
-      0,
-    );
-    if (unextinguishedMagnitude > preliminaryMagnitudeLimit) continue;
-    const sky = projectRelativePositionToSky(relativePosition);
-    const measured = emitter.role === "observed-bright-star";
-    // At the catalogue epoch the two paths from the solar reference coincide.
-    const extinctionMagnitude = measured && solarSeparation === 0 && simulationTimeYears === 0 ? 0 :
-      integrateVisualExtinctionMagnitude(observerPositionParsec, emitterPositionParsec,
-        distanceParsec < 800 ? 8 : distanceParsec < 4_000 ? 12 : 18,
-      ) - (measured ? currentReferenceExtinction(emitter) : 0);
-    const apparentVisualMagnitude = unextinguishedMagnitude + extinctionMagnitude;
-    const sourceRgb = benchmarkLinearRgbFromTemperature(
-      emitter.effectiveTemperatureKelvin,
-    );
-    const reddeningStrength = clamp(extinctionMagnitude / 6, -0.45, 1);
-    const reddenedRgb = [
-      sourceRgb[0] * (1 + 0.32 * reddeningStrength),
-      sourceRgb[1] * (1 - 0.08 * reddeningStrength),
-      sourceRgb[2] * (1 - 0.58 * reddeningStrength),
-    ] as const;
-    const maximumChannel = Math.max(...reddenedRgb, 1e-8);
-    preparedSources.push({
-      id: emitter.id,
-      emitterPositionParsec,
-      velocityKilometresPerSecond: emitter.velocityKilometresPerSecond,
-      absoluteVisualMagnitude: emitter.absoluteVisualMagnitude + catalogueMagnitude,
-      preparationTimeYears: simulationTimeYears,
-      distanceParsec,
-      apparentVisualMagnitude,
-      linearRgb: reddenedRgb.map((channel) => channel / maximumChannel) as [
-        number,
-        number,
-        number,
-      ],
-      extinctionMagnitude,
-      displayName: emitter.displayName,
-      role: emitter.role,
-      skyDirection: sky.unitDirection,
+  visitGalaxyPoints(emitters, observer, simulationTimeYears, preliminaryMagnitudeLimit, Infinity,
+    (emitter, position, distance, absolute, extinction, apparent, linearRgb) => {
+      const inverse = 1/distance;
+      preparedSources.push({
+        id: emitter.id,
+        emitterPositionParsec: position,
+        velocityKilometresPerSecond: emitter.velocityKilometresPerSecond,
+        absoluteVisualMagnitude: absolute,
+        preparationTimeYears: simulationTimeYears,
+        distanceParsec: distance,
+        apparentVisualMagnitude: apparent,
+        linearRgb,
+        extinctionMagnitude: extinction,
+        displayName: emitter.displayName,
+        role: emitter.role,
+        skyDirection: {
+          x:(position.x-observer.x)*inverse,
+          y:(position.y-observer.y)*inverse,
+          z:(position.z-observer.z)*inverse,
+        },
+      });
     });
-  }
   return preparedSources;
 }
 

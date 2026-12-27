@@ -1,4 +1,4 @@
-import { CROSSFADE_SECONDS, DEFAULT_MUSIC_VOLUME, openingTheme, SoundtrackSequence, soundtrackZone, randomSilenceSeconds, type Soundtrack, type SoundtrackZone } from './soundtrack-selection.ts';
+import { CROSSFADE_SECONDS, DEFAULT_MUSIC_VOLUME, openingTheme, streamUrl, SoundtrackSequence, soundtrackZone, randomSilenceSeconds, type Soundtrack, type SoundtrackZone } from './soundtrack-selection.ts';
 
 export type PlayMode = 'spaced' | 'continuous' | 'repeat';
 export type MusicState = {
@@ -219,7 +219,7 @@ export class SoundtrackPlayer {
         this.pendingTrack = undefined;
         this.fade(this.active, 1, 1.5); this.emit({ status: 'playing', error: false }); return;
       }
-      const audio = this.makeAudio(); audio.preload = 'auto'; audio.src = selected.src;
+      const audio = this.makeAudio(); audio.preload = 'auto'; audio.src = streamUrl(selected);
       const startAt = selected.id === cued?.id ? this.state.elapsed : 0;
       if (startAt > 0) audio.currentTime = startAt;
       const source = this.context!.createMediaElementSource(audio);

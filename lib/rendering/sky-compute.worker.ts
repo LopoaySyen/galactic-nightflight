@@ -2,8 +2,12 @@ import type { PointSourceSample, ObservationMode } from "./contracts.ts";
 import type { Vector3 } from "../physics/vector.ts";
 import { renderGalaxyAllSkyRadiancePixels, sampleGalacticDustDensity, type GalaxyColourGrade, type GalacticFieldSampler } from "./galaxy-radiance.ts";
 import { createGalacticFieldCache, type GalacticFieldCache } from "./galaxy-field-cache.ts";
-import { prepareGalaxyPointSources, type PreparedGalaxyPointSource } from "./galaxy-star-renderer.ts";
-import { allExtragalacticSources, prepareExtragalacticSources, type PreparedExtragalacticSource } from "./extragalactic-catalog.ts";
+import type { PreparedGalaxyPointSource } from "./galaxy-star-renderer.ts";
+import type { PreparedExtragalacticSource } from "./extragalactic-catalog.ts";
+import { StellarEngine } from './stellar-engine.ts';
+import { atSolarOrigin } from './stellar-buffer.ts';
+import { decodeSolarBands, renderSolarPixels, SOLAR_WIDTH, SOLAR_HEIGHT } from './solar-radiance.ts';
+import { loadSkyBinary } from './sky-assets.ts';
 
 export interface SkyComputeRequest {
   id: number;
@@ -23,6 +27,7 @@ export interface SkyComputeResult {
   width: number;
   height: number;
   pixels: Uint8ClampedArray;
+  solar?: boolean;
   mode: ObservationMode;
   grade: GalaxyColourGrade;
   coarsePixels?: Uint8ClampedArray;
@@ -30,18 +35,19 @@ export interface SkyComputeResult {
 export interface SkyPointResult {
   id: number;
   position: Vector3;
+  timeYears: number;
+  vertices: Float32Array<ArrayBuffer>;
+  /** One-based Gaia row per vertex in the catalogue-only layer. */
+  gaiaRows?: Uint32Array<ArrayBuffer>;
   sources: PreparedGalaxyPointSource[];
   galaxies: PreparedExtragalacticSource[];
 }
 export type SkyWorkerMessage = ({kind:"points"} & SkyPointResult) | ({kind:"radiance"|"preview"} & SkyComputeResult) | {kind:"ack";id:number;width:number} | {kind:"failed";id:number};
 
-let emitters: PointSourceSample[] = [];
-let useModel = false;
+const stellar = new StellarEngine();
+let solarBands: Promise<Uint16Array | null> | undefined;
 let radianceKey = "";
 let radiancePixels:Uint8ClampedArray = new Uint8ClampedArray(0);
-let preparationKey = "";
-let preparedPosition:Vector3 | null = null;
-let preparedTimeYears = 0;
 let radiancePosition:Vector3 | null = null;
 let cachedWidth=0;
 let coarsePixels:Uint8ClampedArray|undefined;
@@ -54,21 +60,20 @@ function deliver(result:SkyComputeResult,id:number){
   const transfer=[pixels.buffer,...(coarse?[coarse.buffer]:[])];
   self.postMessage({...result,id,kind:"radiance",pixels,coarsePixels:coarse} satisfies SkyWorkerMessage,{transfer});
 }
-let modelSources: PreparedGalaxyPointSource[] = [];
-let modelLimit = 0;
 const separation = (a:Vector3|null,b:Vector3) => a ? Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z) : Infinity;
 
 let radianceGeneration = 0;
-self.onmessage = (event: MessageEvent<{ catalogue: PointSourceSample[]; includeModel?: boolean } | {fieldData:Uint8Array} | {cancel:true} | SkyComputeRequest>) => {
+self.onmessage = (event: MessageEvent<{ catalogue: PointSourceSample[]; includeModel?: boolean } | {fieldData:Uint8Array} | {gaiaData:ArrayBuffer;excluded:number[]} | {cancel:true} | SkyComputeRequest>) => {
   if("fieldData" in event.data){
     fieldCache=createGalacticFieldCache(event.data.fieldData);
     radianceGeneration++;radianceKey="";recentFrames.clear();return;
   }
+  if ("gaiaData" in event.data) {
+    stellar.setGaia(event.data.gaiaData, event.data.excluded);
+    return;
+  }
   if ("catalogue" in event.data) {
-    emitters = event.data.catalogue;
-    useModel = !!event.data.includeModel;
-    if (!useModel) { modelSources = []; modelLimit = 0; }
-    preparationKey = "";
+    stellar.setCatalogue(event.data.catalogue,!!event.data.includeModel);
     return;
   }
   if ("cancel" in event.data) { radianceGeneration++; return; }
@@ -77,31 +82,37 @@ self.onmessage = (event: MessageEvent<{ catalogue: PointSourceSample[]; includeM
 };
 
 async function compute(request: SkyComputeRequest) {
-  const { position, timeYears, mode, grade, width } = request;
+  const { position, mode, grade, width } = request;
   const height = width / 2;
-  const nextPreparationKey = [mode,request.catalogueVersion].join("|");
-  const positionChange=separation(preparedPosition,position);
-  const timeChange=Math.abs(timeYears-preparedTimeYears);
-  const exactWhenSettled=width>=384 && (positionChange>1e-9 || timeChange>1e-9);
-  if(request.layer !== "radiance" && (nextPreparationKey!==preparationKey || positionChange>=1 || timeChange>=1000 || exactWhenSettled)) {
-    // New catalogue rows and selections change only the observed anchors.
-    // Keep model photometry while position, epoch and limiting magnitude agree.
-    const anchors = emitters;
-    const limit = mode === "camera" || mode === "near-infrared" ? 16.5 : 11;
-    if (useModel && (modelLimit !== limit || positionChange > 0 || timeChange > 0)) {
-      const { modelPopulationEmitters } = await import('./model-star-catalog.ts');
-      modelSources = prepareGalaxyPointSources(modelPopulationEmitters, position, limit, timeYears);
-      modelLimit = limit;
+  if (request.layer !== 'radiance') {
+    const prepared = await stellar.prepare(request);
+    if (prepared) {
+      const transfer=[prepared.vertices.buffer];
+      if (prepared.gaiaRows) transfer.push(prepared.gaiaRows.buffer);
+      self.postMessage({kind:'points', ...prepared} satisfies SkyWorkerMessage,{transfer});
     }
-    const sources = prepareGalaxyPointSources(anchors, position, limit, timeYears).concat(modelSources);
-    const galaxies = prepareExtragalacticSources(allExtragalacticSources,position);
-    preparedPosition=position; preparedTimeYears=timeYears; preparationKey=nextPreparationKey;
-    // Deliver points before the more expensive continuous-sky integral.
-    self.postMessage({kind:"points",id:request.id,position,sources,galaxies} satisfies SkyWorkerMessage);
   }
   if(request.layer === "points") {
     self.postMessage({kind:"ack",id:request.id,width} satisfies SkyWorkerMessage);
     return;
+  }
+  // The optical field is time independent. At the exact solar origin the
+  // pre-integrated rays replace both the moving volume and its refinement.
+  // If the asset is unavailable, the analytic integrator below is authoritative.
+  if (request.layer === 'radiance' && !request.moving && width >= 384 && atSolarOrigin(position) && mode !== 'near-infrared') {
+    const generation = ++radianceGeneration;
+    solarBands ??= loadSkyBinary('/data/solar-radiance-v1.bin.gz').then(decodeSolarBands).catch(()=>null);
+    const bands = await solarBands;
+    if (generation !== radianceGeneration) {
+      self.postMessage({kind:'ack',id:request.id,width:0} satisfies SkyWorkerMessage);
+      return;
+    }
+    if (bands) {
+      const pixels = renderSolarPixels(bands, mode, grade);
+      radianceKey = '';
+      self.postMessage({kind:'radiance',id:request.id,position,mode,grade,width:SOLAR_WIDTH,height:SOLAR_HEIGHT,pixels,solar:true} satisfies SkyWorkerMessage,{transfer:[pixels.buffer]});
+      return;
+    }
   }
   const saved=recentFrames.get(frameKey(request));
   if(saved&&saved.width>=width&&(separation(radiancePosition,position)>1e-9||radianceKey!==[mode,grade].join("|"))){

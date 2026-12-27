@@ -2,6 +2,10 @@ import type {ObservationMode, ProjectedPointSource, ViewCamera} from './contract
 import type {Vector3} from '../physics/vector.ts';
 import type {PreparedGalaxyPointSource} from './galaxy-star-renderer.ts';
 import {projectPreparedGalaxyPointSources} from './galaxy-star-renderer.ts';
+import {createCameraBasis} from './projection.ts';
+import {unpackStellarField} from './stellar-buffer.ts';
+import type {SkyPointResult} from './sky-compute.worker.ts';
+import {PARSEC_PER_YEAR_PER_KILOMETRE_PER_SECOND} from '../physics/kinematics.ts';
 import type {LensView} from '../physics/gravitational-lensing.ts';
 import {altitudeFromSkyDirection, atmosphericExtinctionMagnitude, daylightVisibilityPenaltyMagnitude, type AtmospherePreset} from './planet-atmosphere.ts';
 
@@ -14,11 +18,36 @@ export function observedStarMagnitude(source:ProjectedPointSource,zenith:Vector3
 }
 export const starMagnitudeLimit=(mode:ObservationMode)=>mode==='camera'?12.4:mode==='near-infrared'?12:mode==='dark-adapted'?7.1:6.2;
 
+// Cull the packed positions before building any objects. This box encloses
+// the pick circle, expressed in the camera basis at the current display time.
+// Sources inside the lens influence cone still need exact image projection.
+function gaiaCandidates(field:SkyPointResult,camera:ViewCamera,position:Vector3,time:number,
+  width:number,height:number,x:number,y:number,radius:number,lens:LensView|null) {
+  const {vertices:v,gaiaRows,position:origin,timeYears:epoch}=field;
+  const {forward,right,up}=createCameraBasis(camera);
+  const scale=2*Math.tan(camera.horizontalFieldOfViewDegrees*Math.PI/360)/width;
+  const rx=(x-width/2)*scale,ry=(height/2-y)*scale,pad=radius*scale;
+  const dt=(time-epoch)*PARSEC_PER_YEAR_PER_KILOMETRE_PER_SECOND;
+  const dx=origin.x-position.x,dy=origin.y-position.y,dz=origin.z-position.z;
+  return unpackStellarField(v,origin,epoch,gaiaRows,j=>{
+    const a=v[j]+dx+v[j+3]*dt,b=v[j+1]+dy+v[j+4]*dt,c=v[j+2]+dz+v[j+5]*dt;
+    if (lens) {
+      const d=lens.direction,along=a*d.x+b*d.y+c*d.z;
+      if (lens.distance<1 || (along>0 && along*along*(1+400*lens.strength)>=a*a+b*b+c*c)) return true;
+    }
+    const z=forward.x*a+forward.y*b+forward.z*c;
+    return z>0 && Math.abs(right.x*a+right.y*b+right.z*c-z*rx)<=z*pad &&
+      Math.abs(up.x*a+up.y*b+up.z*c-z*ry)<=z*pad;
+  });
+}
+
 /** Only observational entries can be selected, using the same current camera,
  * position, time and atmospheric visibility as the rendered stars. */
 export function pickObservedStar(sources:readonly PreparedGalaxyPointSource[],camera:ViewCamera,position:Vector3,timeYears:number,
-  width:number,height:number,x:number,y:number,radius:number,zenith:Vector3,atmosphere:AtmospherePreset,mode:ObservationMode,sunAltitude:number,lens:LensView|null=null):ProjectedPointSource|null {
-  const projected=projectPreparedGalaxyPointSources(sources.filter(source=>source.role==='observed-bright-star'),camera,width,height,position,timeYears,lens);
+  width:number,height:number,x:number,y:number,radius:number,zenith:Vector3,atmosphere:AtmospherePreset,mode:ObservationMode,sunAltitude:number,lens:LensView|null=null,field?:SkyPointResult|null):ProjectedPointSource|null {
+  const measured=sources.filter(source=>source.role==='observed-bright-star');
+  const candidates=field?.gaiaRows ? measured.concat(gaiaCandidates(field,camera,position,timeYears,width,height,x,y,radius,lens)) : measured;
+  const projected=projectPreparedGalaxyPointSources(candidates,camera,width,height,position,timeYears,lens);
   let best:ProjectedPointSource|null=null,bestScore=Infinity;
   for(const source of projected){
     const distanceSquared=(source.canvasX-x)**2+(source.canvasY-y)**2;

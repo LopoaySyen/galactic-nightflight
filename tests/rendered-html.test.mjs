@@ -191,9 +191,15 @@ test("English observatory renders translated controls with an in-place language 
   assert.match(html, /class="observatory-language"/);
   assert.match(html, /href="\/en"/);
   assert.doesNotMatch(html, /搜索天体|位置跳转|新手教程/);
-  for (const asset of ['look.gif', 'move.gif', 'inspect.gif', 'observatory.jpg', 'position-jump.jpg', 'star-details.jpg']) {
-    const bytes = await readFile(new URL(`../public/guide/en/${asset}`, import.meta.url));
-    assert.ok(bytes.byteLength > 0);
+  for (const folder of ['guide','guide/en']) {
+    for (const asset of ['look.gif','move.gif','inspect.gif','look.webp','move.webp','inspect.webp','observatory.jpg','position-jump.jpg','star-details.jpg']) {
+      const bytes = await readFile(new URL(`../public/${folder}/${asset}`, import.meta.url));
+      assert.ok(bytes.byteLength > 0);
+      if (asset.endsWith('.webp')) {
+        assert.equal(bytes.toString('ascii',8,12),'WEBP');
+        assert.ok(bytes.includes(Buffer.from('ANIM')),asset+' should be animated');
+      }
+    }
   }
 });
 

@@ -6,31 +6,59 @@ import {observationTutorialSteps} from '@/lib/rendering/observation-tutorial';
 export function ObservationTutorial({step,onStep,onClose}:{step:number;onStep:(step:number)=>void;onClose:()=>void}){
   const { t } = useObservationLanguage();
   const content=observationTutorialSteps[step],dialogRef=useRef<HTMLDivElement>(null);
-  const [layout,setLayout]=useState<{target:{left:number;top:number;width:number;height:number}|null;left:number;top:number}|null>(null);
+  const [layout,setLayout]=useState<{target:{left:number;top:number;width:number;height:number}|null;left:number;top:number;width:number;maxHeight:number}|null>(null);
   useEffect(()=>{
     const previous=document.activeElement as HTMLElement|null;dialogRef.current?.focus();
     return()=>{if(previous?.isConnected)previous.focus();};
   },[]);
   useLayoutEffect(()=>{
     const target=content.target?document.querySelector<HTMLElement>(content.target):null;
-    target?.scrollIntoView({block:'nearest',behavior:'instant'});
+    const card=dialogRef.current;
+    if(!card) return;
+    card.scrollTop=0;
     const measure=()=>{
       const width=window.innerWidth,height=window.innerHeight;
-      const cardWidth=Math.min(420,width-32),cardHeight=dialogRef.current?.offsetHeight??300;
       const rect=target?.getBoundingClientRect();
+      const margin=16,gap=20;
+      let cardWidth=Math.min(420,width-margin*2),maxHeight=height-margin*2;
+      let left=(width-cardWidth)/2,top=(height-card.offsetHeight)/2;
       const visible=rect&&rect.width>0&&rect.height>0;
-      let left=(width-cardWidth)/2,top=(height-cardHeight)/2;
       if(visible){
-        if(width>900&&rect.right+cardWidth+36<width){left=rect.right+24;top=rect.top;}
-        else if(width>900&&rect.left-cardWidth-24>16){left=rect.left-cardWidth-24;top=rect.top;}
-        else top=rect.top>height*.5?rect.top-cardHeight-20:rect.bottom+20;
+        const right=width-rect.right-gap-margin, leftSpace=rect.left-gap-margin;
+        const beside=Math.max(right,leftSpace);
+        if(beside>=cardWidth || (beside>=240 && height<620)){
+          cardWidth=Math.min(beside,cardWidth);
+          left=right>=leftSpace?rect.right+gap:rect.left-gap-cardWidth;
+          top=rect.top+rect.height/2-card.offsetHeight/2;
+        } else {
+          const above=rect.top-gap-margin,below=height-rect.bottom-gap-margin;
+          maxHeight=Math.max(above,below);
+          top=above>below?rect.top-gap-card.offsetHeight:rect.bottom+gap;
+        }
       }
-      setLayout({target:visible?{left:Math.max(4,rect.left-6),top:Math.max(4,rect.top-6),width:Math.min(width-8,rect.width+12),height:Math.min(height-8,rect.height+12)}:null,
-        left:Math.max(16,Math.min(width-cardWidth-16,left)),top:Math.max(16,Math.min(height-cardHeight-16,top))});
+      setLayout({
+        target:visible?{left:Math.max(4,rect.left-6),top:Math.max(4,rect.top-6),
+          width:Math.min(width-8,rect.width+12),height:Math.min(height-8,rect.height+12)}:null,
+        left,top:Math.max(margin,Math.min(height-card.offsetHeight-margin,top)),width:cardWidth,maxHeight,
+      });
     };
-    measure();const observer=new ResizeObserver(measure);if(target)observer.observe(target);if(dialogRef.current)observer.observe(dialogRef.current);
-    window.addEventListener('resize',measure);window.addEventListener('scroll',measure,true);
-    return()=>{observer.disconnect();window.removeEventListener('resize',measure);window.removeEventListener('scroll',measure,true);};
+    const reposition=()=>{
+      // On short screens leave room below the control for the complete card.
+      const alignTop = target?.closest('.planetarium-panel') && window.innerHeight < 700;
+      target?.scrollIntoView({block:alignTop?'start':'nearest',behavior:'instant'});
+      measure();
+    };
+    reposition();
+    const observer=new ResizeObserver(measure);
+    if(target)observer.observe(target);
+    observer.observe(card);
+    window.addEventListener('resize',reposition);
+    window.addEventListener('scroll',measure,true);
+    return()=>{
+      observer.disconnect();
+      window.removeEventListener('resize',reposition);
+      window.removeEventListener('scroll',measure,true);
+    };
   },[step,content.target]);
   return <div className="observation-tour-layer" onKeyDown={event=>{
     event.stopPropagation();
@@ -44,7 +72,7 @@ export function ObservationTutorial({step,onStep,onClose}:{step:number;onStep:(s
   }}>
     {layout?.target?<div className="observation-tour-highlight" style={layout.target}/>:<div className="observation-tour-dim"/>}
     <div ref={dialogRef} className="observation-tour-card" role="dialog" aria-modal="true" aria-labelledby="observation-tour-title" aria-describedby="observation-tour-body" tabIndex={-1}
-      style={layout?{left:layout.left,top:layout.top}:{left:'50%',top:'50%',transform:'translate(-50%,-50%)'}}>
+      style={layout?{left:layout.left,top:layout.top,width:layout.width,maxHeight:layout.maxHeight}:{left:'50%',top:'50%',transform:'translate(-50%,-50%)'}}>
       <div className="observation-tour-heading"><span>{t("新手教程 · 第 ")}{step+1}{t(" 步，共 ")}{observationTutorialSteps.length}{t(" 步")}</span><button type="button" onClick={onClose}>{t("跳过引导")}</button></div>
       <progress max={observationTutorialSteps.length} value={step+1} aria-label={t("教程进度")}/>
       <h2 id="observation-tour-title">{t(content.title)}</h2><p id="observation-tour-body">{t(content.body)}</p>

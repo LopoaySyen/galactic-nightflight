@@ -40,21 +40,43 @@ float cellValue(vec3 p) {
 // at fixed depths, attenuating remote layers behind foreground dust. Filter
 // out structure below a display pixel. Never modify the stellar flux or the
 // dust column used by the photometric and observational paths.
-vec3 cloudDetail(vec3 direction) {
+vec3 cloudDetail(vec3 direction,vec3 radiance) {
+  const float layer=680.0;
+  float height=abs(observerPosition.z);
+  float fromPlane=-sign(observerPosition.z)*direction.z;
+  if(height>=layer && fromPlane<=0.0) return vec3(1.0);
+  // Use the actual intersection with the dusty slab when looking in from
+  // outside. Purely logarithmic depths form concentric shells and can skip
+  // the entire disc. Blend continuously as the observer leaves the plane.
+  float slope=max(0.000001,abs(direction.z));
+  float entry=max(0.0,(height-layer)/slope);
+  float exitPc=min(32000.0,(layer+sign(fromPlane)*height)/slope);
+  if(entry>=exitPc) return vec3(1.0);
+  float crossing=smoothstep(390.0,layer,height);
   float start=0.0, span=148.0, transmission=1.0, contrast=0.0;
+  float layerStep=(exitPc-entry)/12.0;
   for(int i=0;i<12;i++){
-    float distancePc=start+0.5*span;
+    float distancePc=mix(start+0.5*span,entry+(float(i)+0.5)*layerStep,crossing);
     vec3 p=observerPosition+direction*distancePc;
-    if(abs(p.z)<680.0 && length(p.xy)<24000.0) {
+    if(abs(p.z)<layer && length(p.xy)<24000.0) {
       float envelope=(1.0-smoothstep(450.0,680.0,abs(p.z)))*(1.0-smoothstep(21700.0,24000.0,length(p.xy)));
-      float column=cachedField(p).w*span*(0.00072/1.085736)*envelope;
+      // Approximate only the sub-pixel mask with the same vertical and
+      // radial scales as the dust layer. It remains continuous across the
+      // atlas/volume boundary and goes to zero outside the disc.
+      float radius=length(p.xy);
+      float mid=31.0*sin(2.0*atan(p.y,p.x)+radius/1650.0)+17.0*sin(5.0*atan(p.y,p.x)-radius/820.0);
+      float relative=exp((8277.0-radius)/3500.0-abs(p.z-mid)/105.0)*(1.0-exp(-radius*radius/2722500.0));
+      float column=relative*mix(span,layerStep,crossing)*(0.00072/1.085736)*envelope;
       float behind=transmission*exp(-column);
-      float pixel=2.0*tangentHalfFov*distancePc/resolution.x;
+      // An oblique intersection stretches a pixel in the plane of the
+      // clouds. Suppress frequencies that cannot survive that projection.
+      float footprint=mix(1.0,1.0/max(slope,0.04),crossing);
+      float pixel=2.0*tangentHalfFov*distancePc*footprint/resolution.x;
       vec3 q=p*vec3(1.0/59.0,1.0/59.0,1.0/33.0);
       float broad=cellValue(q);
       float medium=cellValue(q.yzx*3.2+0.42*broad);
       float fine=cellValue(q.zxy*9.8+0.6*medium);
-      float density=broad+0.84*medium*(1.0-smoothstep(9.0,24.0,pixel))
+      float density=broad*(1.0-smoothstep(16.0,46.0,pixel))+0.84*medium*(1.0-smoothstep(9.0,24.0,pixel))
         +0.68*fine*(1.0-smoothstep(3.0,9.0,pixel));
       contrast+=(transmission-behind)*density;
       transmission=behind;
@@ -62,9 +84,16 @@ vec3 cloudDetail(vec3 direction) {
     start+=span;
     span*=1.42;
   }
-  float detail=-2.48*contrast;
+  float detail=-1.65*contrast;
   detail*=inversesqrt(1.0+detail*detail);
-  return exp2(detail*vec3(0.89,1.0,1.08));
+  float luma=dot(radiance,vec3(0.24,0.66,0.1));
+  // Detail is applied to a compressed image. Taper the modulation in
+  // highlights with the camera shoulder so bright regions stay coherent.
+  float headroom=1.0-smoothstep(0.18,0.57,luma);
+  // A long sample spans independent cells. Its small-scale contrast averages
+  // down, especially when seen obliquely from outside the disc.
+  float resolved=mix(1.0,inversesqrt(max(1.0,layerStep/80.0)),crossing);
+  return vec3(exp2(0.97*detail*headroom*resolved));
 }
 void main(){
   vec2 screen=gl_FragCoord.xy/resolution*2.0-1.0;
@@ -94,10 +123,10 @@ void main(){
       vec2 detail=texture2D(detailSky,uv).rg;
       colour*=exp(refinementWeight*(detail.r-detail.g)*${GALAXY_REFINEMENT_LOG_LIMIT.toFixed(12)});
     }
-    if(immersive>0.5 && observation>1.5 && observation<2.5)
-      colour*=cloudDetail(sampledDirection);
     colour=clamp(colour,0.0,1.0);
   }else colour=texture2D(sky,uv).rgb;
+  if(immersive>0.5 && observation>1.5 && observation<2.5)
+    colour*=cloudDetail(sampledDirection,colour);
   colour=pow(min(vec3(1.0),pow(colour,vec3(2.2))*pow(2.0,exposure)),vec3(1.0/2.2));
   if(atmosphere>0.5){
     float altitude=asin(clamp(dot(direction,zenith),-1.0,1.0))*180.0/pi;
@@ -112,17 +141,17 @@ void main(){
       vec3 factors=infrared>0.5 ? vec3(0.32,0.5,0.78):vec3(0.72,1.0,1.55);
       colour*=pow(vec3(10.0),-0.4*vertical*airMass*factors)*pow(10.0,-0.4*daylightPenalty);
       float haze=atmosphere>1.5?1.55:1.0;
-      float sunward=pow(clamp((dot(direction,sun)+0.2)/1.2,0.0,1.0),4.0);
-      float horizon=haze*exp(-altitude/7.5)*(0.035+twilight*(0.18+0.82*sunward));
+      float mu=clamp(dot(direction,sun),-1.0,1.0);
+      float sunward=pow(clamp((mu+0.2)/1.2,0.0,1.0),4.0);
+      float horizon=haze*exp(-altitude/7.5)*(0.035+twilight*(1.0-0.8*daylight)*(0.18+0.82*sunward));
       float airglow=0.008*haze*exp(-altitude/28.0);
-      if(immersive>0.5 && observation>1.5 && observation<2.5) {
-        airglow+=1.08*(1.0-twilight)*exp(-altitude/12.0);
-        horizon+=(1.0-twilight)*0.62*exp(-altitude/3.8);
-      }
-      float daytime=daylight*(0.34+0.66*sqrt(clamp(sin(radians(altitude)),0.0,1.0)));
-      float halo=daylight*sunward*sunward;
+      float path=1.0-exp(-0.14*haze*(airMass-1.0)-0.32*(haze-1.0));
+      float daytime=daylight*(0.82+0.18*mu*mu);
+      float halo=daylight*(1.0-0.64*path)*(0.46*sunward+0.54/(1.0+60.0*(1.0-mu)));
+      float residualSky=twilight*twilight*(1.0-daylight)*(1.0-daylight)*(1.0+0.65*sunward);
       vec3 twilightColour=infrared>0.5 ? vec3(22.0,17.0,18.0):vec3(75.0,42.0,23.0);
-      colour+=(horizon*twilightColour+airglow*vec3(13.0,24.0,38.0)+daytime*vec3(54.0,94.0,158.0)+halo*vec3(95.0,76.0,44.0))/255.0;
+      vec3 dayColour=mix(vec3(41.0,89.0,155.0),vec3(181.0,197.0,212.0),path);
+      colour+=(horizon*twilightColour+airglow*vec3(13.0,24.0,38.0)+residualSky*vec3(19.0,43.0,91.0)+daytime*dayColour+halo*vec3(115.0,93.0,57.0))/255.0;
     }
   }
   gl_FragColor=vec4(clamp(colour,0.0,1.0),1.0);
@@ -162,6 +191,7 @@ export function createSkyBackgroundGpuRenderer(canvas:HTMLCanvasElement):SkyBack
   // All sampler units must be complete even before the asynchronous cache arrives.
   for(const [target,unit] of [[texture,0],[fieldTexture,1],[detailTexture,2]] as const)upload(target,unit,new Uint8Array([0,0,0,255]),1,1);
   gl.uniform1i(uniforms.fieldAtlas,1);gl.uniform1i(uniforms.detailSky,2);
+  let settledMode: ObservationMode | undefined, settledGrade: GalaxyColourGrade | undefined;
   const panorama=gl.createTexture()!;
   upload(panorama,3,new Uint8Array([0,0,0,255]),1,1);
   gl.uniform1i(uniforms.settledSky,3);
@@ -178,6 +208,7 @@ export function createSkyBackgroundGpuRenderer(canvas:HTMLCanvasElement):SkyBack
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.LUMINANCE_ALPHA,256,256,0,gl.LUMINANCE_ALPHA,gl.UNSIGNED_BYTE,cells);
   gl.uniform1i(uniforms.cloudCells,4);
+  let solar:SkyComputeResult|null=null;
   let loaded=false,fieldLoaded=false,refinement:SkyComputeResult|null=null,refinementStarted=0;
   let captureProgram:WebGLProgram|null=null;
   let frame:number|null=null,lastArgs:Parameters<SkyBackgroundGpuRenderer["render"]>|null=null;
@@ -230,7 +261,7 @@ export function createSkyBackgroundGpuRenderer(canvas:HTMLCanvasElement):SkyBack
         const bytes=new Uint8Array(width*height*4);gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,bytes);pixels=new Uint8ClampedArray(bytes.buffer);
       }
       gl.bindTexture(gl.TEXTURE_2D,panorama);
-      if(pixels && mode==='camera' && grade==='immersive'){
+      if(pixels){
         // Cache one all-sky integral on the GPU for camera-only movement. No
         // readback or interpolation between different observer positions.
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
@@ -239,7 +270,7 @@ export function createSkyBackgroundGpuRenderer(canvas:HTMLCanvasElement):SkyBack
         gl.viewport(0,0,1024,512);
         gl.uniform2f(gl.getUniformLocation(captureProgram,"resolution"),1024,512);
         gl.drawArrays(gl.TRIANGLES,0,6);
-        settledPosition={...position};
+        settledPosition={...position}; settledMode=mode; settledGrade=grade;
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.deleteFramebuffer(framebuffer);gl.deleteTexture(target);
       gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(attribute);gl.vertexAttribPointer(attribute,2,gl.FLOAT,false,0,0);
@@ -247,6 +278,8 @@ export function createSkyBackgroundGpuRenderer(canvas:HTMLCanvasElement):SkyBack
     },
     setSky(result){
       upload(texture,0,result.pixels,result.width,result.height);loaded=true;
+      solar = result.solar ? result : null;
+      if (solar) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
       refinement=result.coarsePixels?result:null;
       if(result.coarsePixels)upload(detailTexture,2,createGalaxyRefinementDetail(result.pixels,result.coarsePixels,result.width,result.height),result.width,result.height);
       refinementStarted=performance.now();
@@ -255,16 +288,19 @@ export function createSkyBackgroundGpuRenderer(canvas:HTMLCanvasElement):SkyBack
     render(camera,width,height,zenith,sun,sunAltitude,atmosphere,mode,exposure,lens=null,position={x:0,y:0,z:0},grade="observational"){
       if(gl.isContextLost()||(!loaded&&!fieldLoaded))return false;
       lastArgs=[camera,width,height,zenith,sun,sunAltitude,atmosphere,mode,exposure,lens,position,grade];
-      const settled=mode==='camera' && grade==='immersive' && camera.horizontalFieldOfViewDegrees>=18 &&
+      const settled=settledMode===mode && settledGrade===grade && camera.horizontalFieldOfViewDegrees>=18 &&
         settledPosition?.x===position.x && settledPosition.y===position.y && settledPosition.z===position.z;
-      if(fieldLoaded){
+      const reference = solar && solar.mode === mode && solar.grade === grade &&
+        solar.position.x === position.x && solar.position.y === position.y && solar.position.z === position.z;
+      const useVolume = fieldLoaded && !reference;
+      if(useVolume){
         const scale=settled?Math.min(1,1440/width,Math.sqrt(1200000/(width*height))):
           Math.min(1,800/width,Math.sqrt(400000/(width*height)));
         width=Math.max(1,Math.round(width*scale));height=Math.max(1,Math.round(height*scale));
       }
       if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
       gl.viewport(0,0,width,height);gl.useProgram(program);
-      gl.uniform1f(uniforms.fieldReady,fieldLoaded?1:0);
+      gl.uniform1f(uniforms.fieldReady,useVolume?1:0);
       gl.uniform1f(uniforms.settled,settled?1:0);
       gl.uniform3f(uniforms.observerPosition,position.x,position.y,position.z);
       gl.uniform1f(uniforms.observation,mode==="near-infrared"?3:mode==="camera"?2:mode==="dark-adapted"?1:0);

@@ -69,6 +69,9 @@ test("the renderer has no stochastic sky, sky texture or position-driven visual 
   const extragalacticCatalog = await readFile(extragalacticCatalogUrl, "utf8");
   const atmosphere = await readFile(atmosphereUrl, "utf8");
   const kinematics = await readFile(kinematicsUrl, "utf8");
+  const engine = await readFile(new URL("../lib/rendering/stellar-engine.ts", import.meta.url), "utf8");
+  const solar = await readFile(new URL("../lib/rendering/solar-radiance.ts", import.meta.url), "utf8");
+  const computeWorker = await readFile(new URL("../lib/rendering/sky-compute.worker.ts", import.meta.url), "utf8");
   for (const forbiddenPattern of [
     /Math\.random/,
     /skybox/i,
@@ -77,19 +80,20 @@ test("the renderer has no stochastic sky, sky texture or position-driven visual 
     /positionDependentExposure/,
     /preRenderedSkyInterpolation/,
   ]) {
-    for (const inspectedSource of [source, modelCatalog, galaxyRadiance, extragalacticCatalog, atmosphere, kinematics]) {
+    for (const inspectedSource of [source, modelCatalog, galaxyRadiance, extragalacticCatalog, atmosphere, kinematics, computeWorker, engine, solar]) {
       assert.doesNotMatch(inspectedSource, forbiddenPattern);
     }
   }
   assert.match(source, /projectNumericalBenchmark/);
-  const computeWorker = await readFile(new URL("../lib/rendering/sky-compute.worker.ts", import.meta.url), "utf8");
   const computeHook = await readFile(new URL("../app/components/use-sky-computation.ts", import.meta.url), "utf8");
   assert.match(computeWorker, /renderGalaxyAllSkyRadiancePixels/);
-  assert.match(computeWorker, /prepareGalaxyPointSources/);
+  assert.match(computeWorker, /stellar\.prepare\(request\)/);
+  assert.match(engine, /prepareGalaxyPointSources/);
+  assert.match(solar, /galaxyPixelWriter/);
   assert.match(computeHook, /new Worker/);
   assert.doesNotMatch(source, /renderGalaxyAllSkyRadiancePixels\(/);
   assert.match(source, /projectPreparedGalaxyPointSources/);
-  assert.match(computeWorker, /prepareExtragalacticSources/);
+  assert.match(engine, /prepareExtragalacticSources/);
   assert.match(source, /projectPreparedExtragalacticSources/);
   assert.match(source, /applyAtmosphereToViewPixels/);
   assert.match(source, /integratePhaseSpaceLeapfrog/);
@@ -287,11 +291,13 @@ test("scientific artifacts and validation receipts are closed, auditable schemas
   assert.equal(validateManifest(JSON.parse(await readFile(manifestUrl, "utf8"))), true, JSON.stringify(validateManifest.errors));
 });
 
-test('continuous playback cannot cancel the background-dispatch clock or scheduled draw', async () => {
+test('new sky inputs dispatch without periodic polling and preserve the scheduled draw', async () => {
   const hook=await readFile(new URL('../app/components/use-sky-computation.ts',import.meta.url),'utf8');
   const source=await readFile(rendererComponentUrl,'utf8');
-  assert.match(hook,/setInterval/);
-  assert.doesNotMatch(hook,/setTimeout|clearTimeout/);
+  // Real dispatch during playback and the idle state are exercised with a
+  // deterministic clock in playback-dispatch.test.mjs.
+  assert.doesNotMatch(hook,/setInterval/);
+  assert.match(hook,/latestRef\.current=\{id:[^}]+\};\s*pumpRef\.current\(\);/);
   assert.match(source,/if \(drawRequestRef.current !== null\) return/);
 });
 

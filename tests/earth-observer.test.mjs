@@ -3,8 +3,9 @@ import test from 'node:test';
 import {earthObservation,earthSolarNoon,AU_PER_PARSEC} from '../lib/rendering/earth-observer.ts';
 import {directionToSun} from '../lib/rendering/solar-star.ts';
 import {dotProduct} from '../lib/physics/vector.ts';
-import {resolveQuickView} from '../lib/rendering/quick-view.ts';
-import {projectDirectionPerspective} from '../lib/rendering/projection.ts';
+import {galacticToFrame} from '../lib/rendering/local-frame.ts';
+import {resolveQuickView,turnInLocalFrame} from '../lib/rendering/quick-view.ts';
+import {createCameraBasis, projectDirectionPerspective} from '../lib/rendering/projection.ts';
 import {projectPlanetTerrainPixels} from '../lib/rendering/terrain-projection.ts';
 import {isSkyPointObscured} from '../lib/rendering/sky-object-catalog.ts';
 const settings={utcMillis:Date.parse('2026-03-20T12:00:00Z'),latitudeDegrees:0,longitudeDegrees:0};
@@ -50,4 +51,18 @@ test('Earth horizon, terrain rendering and picking share an orthonormal local fr
       assert.equal(isSkyPointObscured(view,3,3,1.5,1.5,22,transparent,frame),side===-1);
     }
   }
+});
+
+test('ground tracking keeps altitude and bearing as the Earth turns, without changing zoom',()=>{
+  const morning=earthObservation({...settings,latitudeDegrees:45,utcMillis:settings.utcMillis-6*3600000});
+  const midnight=earthObservation({...settings,latitudeDegrees:45,utcMillis:settings.utcMillis+12*3600000});
+  const local=(cam,view)=>galacticToFrame(createCameraBasis(cam).forward,view.frame);
+  const start={...camera,azimuthDegrees:120,elevationDegrees:12,horizontalFieldOfViewDegrees:122};
+  const v=local(start,morning);
+  const turned=turnInLocalFrame(start,morning.frame,0,0,midnight.frame);
+  assert.ok(dotProduct(v,local(turned,midnight))>1-1e-12);
+  assert.equal(turned.horizontalFieldOfViewDegrees,start.horizontalFieldOfViewDegrees);
+  const panned=turnInLocalFrame(start,morning.frame,32,0);
+  assert.ok(Math.abs(local(panned,morning).z-v.z)<1e-12);
+  assert.ok(local(turnInLocalFrame(start,morning.frame,0,8),morning).z>v.z);
 });

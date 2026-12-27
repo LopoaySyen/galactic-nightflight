@@ -9,7 +9,7 @@ void main() { gl_Position = vec4(position, 0.0, 1.0); }`;
 const fragmentSource = `precision highp float;
 uniform vec2 resolution;
 uniform vec3 forward, cameraRight, cameraUp;
-uniform float tangentHalfFov, daylight, exposure, nightTint;
+uniform float tangentHalfFov, daylight, exposure;
 uniform vec3 localX, localY, zenith;
 uniform sampler2D panorama, ground;
 const float pi = 3.141592653589793;
@@ -18,12 +18,14 @@ void main() {
   vec3 ray = normalize(forward + cameraRight * screen.x * tangentHalfFov +
     cameraUp * screen.y * tangentHalfFov * resolution.y / resolution.x);
   vec3 localRay = vec3(dot(ray,localX),dot(ray,localY),dot(ray,zenith));
-  float longitude = atan(localRay.y, localRay.x);
-  float latitude = asin(clamp(localRay.z, -1.0, 1.0));
-  vec4 distant = texture2D(panorama, vec2(fract(longitude / (2.0*pi) + 0.5), 0.5 - latitude/pi));
-  // A cool night fill keeps the terrain readable in the immersive camera.
-  vec3 lighting = mix(0.09, 0.95, daylight) * pow(2.0, exposure * 0.45)
-    * mix(vec3(1.0), vec3(1.28,2.15,3.25), nightTint);
+  float v = 0.5 - asin(clamp(localRay.z, -1.0, 1.0))/pi;
+  // Two equivalent longitude charts. Select the one that is continuous at
+  // this longitude. Sampling across atan's branch cut picked the coarsest
+  // mip and painted a dark stripe up the sky when facing due south.
+  vec4 front = texture2D(panorama, vec2(atan(localRay.y, localRay.x)/(2.0*pi) + 0.5, v));
+  vec4 back = texture2D(panorama, vec2(atan(-localRay.y,-localRay.x)/(2.0*pi), v));
+  vec4 distant = localRay.x < 0.0 ? back : front;
+  float lighting = mix(0.09, 0.95, daylight) * exp2(exposure * 0.45);
   vec3 base = mix(vec3(0.002,0.004,0.007), vec3(0.08,0.095,0.11), daylight);
   vec4 result = localRay.z < 0.0 ? vec4(base,1.0) : vec4(0.0);
   result.rgb = mix(result.rgb, distant.rgb * lighting, distant.a);
@@ -41,7 +43,7 @@ void main() {
 
 export interface TerrainGpuRenderer {
   canvas: HTMLCanvasElement;
-  render(camera: ViewCamera, width: number, height: number, inclination: number, daylight: number, exposure: number, frame?: LocalFrame, immersive?: boolean): boolean;
+  render(camera: ViewCamera, width: number, height: number, inclination: number, daylight: number, exposure: number, frame?: LocalFrame): boolean;
   dispose(): void;
 }
 
@@ -76,7 +78,7 @@ export function createTerrainGpuRenderer(panorama: HTMLImageElement, ground: HTM
   const attribute = gl.getAttribLocation(program, "position");
   gl.enableVertexAttribArray(attribute);
   gl.vertexAttribPointer(attribute, 2, gl.FLOAT, false, 0, 0);
-  const uniforms = Object.fromEntries(["resolution","forward","cameraRight","cameraUp","tangentHalfFov","localX","localY","zenith","daylight","exposure","nightTint","panorama","ground"].map(name => [name, gl.getUniformLocation(program, name)]));
+  const uniforms = Object.fromEntries(["resolution","forward","cameraRight","cameraUp","tangentHalfFov","localX","localY","zenith","daylight","exposure","panorama","ground"].map(name => [name, gl.getUniformLocation(program, name)]));
   const textures: WebGLTexture[] = [];
   for (const [unit, asset] of [panorama, ground].entries()) {
     const texture = gl.createTexture()!;
@@ -99,7 +101,7 @@ export function createTerrainGpuRenderer(panorama: HTMLImageElement, ground: HTM
   }
   return {
     canvas,
-    render(camera, width, height, inclination, daylight, exposure, frame=planetaryFrame(inclination), immersive=false) {
+    render(camera, width, height, inclination, daylight, exposure, frame=planetaryFrame(inclination)) {
       if (gl.isContextLost()) return false;
       if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
       gl.viewport(0, 0, width, height);
@@ -110,7 +112,6 @@ export function createTerrainGpuRenderer(panorama: HTMLImageElement, ground: HTM
       gl.uniform1f(uniforms.tangentHalfFov, Math.tan(camera.horizontalFieldOfViewDegrees * Math.PI / 360));
       for (const [name,v] of [["localX",frame.xAxis],["localY",frame.yAxis],["zenith",frame.zenith]] as const) gl.uniform3f(uniforms[name],v.x,v.y,v.z);
       gl.uniform1f(uniforms.daylight, daylight);
-      gl.uniform1f(uniforms.nightTint, immersive ? (1-daylight)**5 : 0);
       gl.uniform1f(uniforms.exposure, exposure);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
       return true;

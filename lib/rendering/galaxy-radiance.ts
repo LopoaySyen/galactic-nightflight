@@ -33,9 +33,13 @@ export interface GalaxyRadianceResult {
 const clamp = (value: number, minimum: number, maximum: number) =>
   Math.min(maximum, Math.max(minimum, value));
 
+export function spiralArmPhase(radiusParsec: number) {
+  return 0.28 + Math.log(radiusParsec / SOLAR_RADIUS_PARSEC) / Math.tan(12.5 * Math.PI / 180);
+}
+
 export function spiralArmField(radiusParsec: number, azimuthRadians: number): number {
   if (radiusParsec < 2400 || radiusParsec > 17000) return 0;
-  const basePhase = 0.28 + Math.log(radiusParsec / SOLAR_RADIUS_PARSEC) / Math.tan(12.5 * Math.PI / 180);
+  const basePhase = spiralArmPhase(radiusParsec);
   let response = 0;
   for (let arm = 0; arm < 4; arm++) {
     const angle = azimuthRadians - basePhase - arm * Math.PI / 2;
@@ -154,6 +158,7 @@ export function integrateVisualExtinctionMagnitude(
   observerPositionParsec: Vector3,
   targetPositionParsec: Vector3,
   segments = 18,
+  saturationMagnitude = 35,
 ): number {
   const ray = {
     x: targetPositionParsec.x - observerPositionParsec.x,
@@ -170,6 +175,9 @@ export function integrateVisualExtinctionMagnitude(
     y: ray.y / distanceParsec,
     z: ray.z / distanceParsec,
   };
+  // Dust contributes only positive attenuation. Once the source is too
+  // faint for this pass, the rest of the ray cannot make it visible.
+  const saturation = Math.min(35, saturationMagnitude);
   let extinctionMagnitude = 0;
   for (let index = 0; index < boundedSegments; index += 1) {
     const distanceEndParsec = integrationLengthParsec * ((index + 1) / boundedSegments) ** 2;
@@ -185,8 +193,9 @@ export function integrateVisualExtinctionMagnitude(
       sampleGalacticDustDensity(position) *
       VISUAL_EXTINCTION_PER_PARSEC_AT_SOLAR_MIDPLANE *
       stepParsec;
+    if (extinctionMagnitude >= saturation) return saturation;
   }
-  return clamp(extinctionMagnitude, 0, 35);
+  return extinctionMagnitude;
 }
 
 /** Mean transmission within a uniformly emitting and absorbing segment.
@@ -293,8 +302,8 @@ export function integrateGalaxyRadiance(
   };
 }
 
-function displayResponse(
-  radiance: GalaxyRadianceResult,
+export function displayResponse(
+  radiance: Pick<GalaxyRadianceResult, 'red' | 'green' | 'blue'>,
   observationMode: ObservationMode,
   colourGrade: GalaxyColourGrade = "observational",
 ) {
@@ -314,11 +323,19 @@ function displayResponse(
         : observationMode === "dark-adapted"
           ? 0.004
           : 0.003;
-  const channel = (value: number) =>
-    clamp((1 - Math.exp(-value * exposure) - blackPoint) / (1 - blackPoint), 0, 1);
-  let red = channel(radiance.red);
+  // A soft camera shoulder retains separation between bright dust-free
+  // sightlines. The other instruments keep their existing response curves.
+  const camera = observationMode === 'camera';
+  const channel = (value: number) => {
+    if (camera) {
+      const signal = Math.max(0, value * exposure - blackPoint) / (1 - blackPoint);
+      return 1 - 1 / Math.sqrt(1 + 2 * signal);
+    }
+    return clamp((1 - Math.exp(-value * exposure) - blackPoint) / (1 - blackPoint), 0, 1);
+  };
+  let red = channel(radiance.red * (camera ? 0.92 : 1));
   let green = channel(radiance.green);
-  let blue = channel(radiance.blue);
+  let blue = channel(radiance.blue * (camera ? 1.32 : 1));
   if (observationMode === "dark-adapted") {
     const luminance = 0.24 * red + 0.66 * green + 0.1 * blue;
     red = 0.08 * red + 0.92 * luminance;
@@ -328,26 +345,17 @@ function displayResponse(
   if (observationMode === "camera") {
     // A fixed camera white balance, independent of observer position. The
     // input field's three broad bands are not a calibrated detector spectrum.
-    red *= 0.86;
-    blue *= 1.45;
     const luminance = 0.24 * red + 0.66 * green + 0.1 * blue;
-    const saturation = colourGrade === "immersive" ? 1.12 : 0.58;
-    red = clamp(luminance + saturation * (red - luminance), 0, 1);
-    green = clamp(luminance + (saturation - 0.08) * (green - luminance), 0, 1);
-    blue = clamp(
-      luminance + (saturation + 0.12) * (blue - luminance) +
-        (colourGrade === "immersive" ? 0.002 * (1 - luminance) : 0),
-      0,
-      1,
-    );
-    // Split toning is a display transform only. Keep it in sync with cachedGalaxy.
-    if (colourGrade === "immersive") {
-      const x = clamp((luminance - .14) / .32, 0, 1);
-      const highlight = x*x*(3-2*x);
-      red = clamp(red*(.42+.88*highlight), 0, 1);
-      green = clamp(green*(.73+.37*highlight), 0, 1);
-      blue = clamp(blue + luminance*(.66-.55*highlight), 0, 1);
-    }
+    // A single chroma multiplier leaves the weighted luminance unchanged.
+    // With no incident light, neither profile can contribute any new colour.
+    const highlights = clamp((luminance - .52) / .22, 0, 1);
+    const saturation = (colourGrade === 'immersive' ? .9 : .58) * (1 - highlights*highlights*(3-2*highlights));
+    const mid = clamp((luminance - .03) / .172, 0, 1);
+    const shoulder = clamp((luminance - .20) / .29, 0, 1);
+    const gain = .68 + .50 * mid*mid*(3-2*mid) - .18 * shoulder*shoulder*(3-2*shoulder);
+    red = clamp(gain * (luminance + saturation * (red - luminance)), 0, 1);
+    green = clamp(gain * (luminance + saturation * (green - luminance)), 0, 1);
+    blue = clamp(gain * (luminance + saturation * (blue - luminance)), 0, 1);
   }
   if (observationMode === "near-infrared") {
     const infraredLuminance = 0.5 * red + 0.34 * green + 0.16 * blue;
@@ -356,6 +364,33 @@ function displayResponse(
     blue = clamp(infraredLuminance * 0.42 + blue * 0.18, 0, 1);
   }
   return { red, green, blue };
+}
+
+// All CPU sky paths apply the same instrument response, including the
+// pre-integrated solar sky. Exposure and atmosphere are applied afterwards.
+export function galaxyPixelWriter(pixels: Uint8ClampedArray, observationMode: ObservationMode, colourGrade: GalaxyColourGrade) {
+  const baseNight =
+    observationMode === "near-infrared"
+      ? [3, 1, 4]
+      : observationMode === "camera"
+        ? [0, 1, 3]
+        : [0, 1, 2];
+  const displayGain =
+    observationMode === "near-infrared"
+      ? 188
+      : observationMode === "camera"
+        ? 190
+        : observationMode === "dark-adapted"
+          ? 135
+          : 105;
+
+  return (pixelOffset: number, radiance: Pick<GalaxyRadianceResult, 'red' | 'green' | 'blue'>) => {
+    const response = displayResponse(radiance,observationMode,colourGrade);
+    pixels[pixelOffset] = Math.round(baseNight[0] + displayGain * response.red ** .78);
+    pixels[pixelOffset+1] = Math.round(baseNight[1] + displayGain * response.green ** .78);
+    pixels[pixelOffset+2] = Math.round(baseNight[2] + displayGain * response.blue ** .78);
+    pixels[pixelOffset+3] = 255;
+  };
 }
 
 export function renderGalaxyRadiancePixels(
@@ -372,21 +407,7 @@ export function renderGalaxyRadiancePixels(
     (camera.horizontalFieldOfViewDegrees * Math.PI) / 360,
   );
   const tangentVertical = tangentHorizontal * (height / width);
-  const baseNight =
-    observationMode === "near-infrared"
-      ? [3, 1, 4]
-      : observationMode === "camera"
-        ? [0, 1, 3]
-        : [0, 1, 2];
-  const displayGain =
-    observationMode === "near-infrared"
-      ? 188
-      : observationMode === "camera"
-        ? 190
-        : observationMode === "dark-adapted"
-          ? 135
-          : 105;
-
+  const writePixel = galaxyPixelWriter(pixels,observationMode,colourGrade);
   for (let y = 0; y < height; y += 1) {
     const normalizedY = 1 - (2 * (y + 0.5)) / height;
     for (let x = 0; x < width; x += 1) {
@@ -411,28 +432,7 @@ export function renderGalaxyRadiancePixels(
             cameraY * basis.up.z) /
           directionLength,
       };
-      const response = displayResponse(
-        integrateGalaxyRadiance(observerPositionParsec, direction, observationMode),
-        observationMode,
-        colourGrade,
-      );
-      const pixelOffset = (y * width + x) * 4;
-      pixels[pixelOffset] = clamp(
-        Math.round(baseNight[0] + displayGain * response.red ** 0.78),
-        0,
-        255,
-      );
-      pixels[pixelOffset + 1] = clamp(
-        Math.round(baseNight[1] + displayGain * response.green ** 0.78),
-        0,
-        255,
-      );
-      pixels[pixelOffset + 2] = clamp(
-        Math.round(baseNight[2] + displayGain * response.blue ** 0.78),
-        0,
-        255,
-      );
-      pixels[pixelOffset + 3] = 255;
+      writePixel((y * width + x) * 4, integrateGalaxyRadiance(observerPositionParsec, direction, observationMode));
     }
   }
   return pixels;
@@ -448,20 +448,7 @@ export function renderGalaxyAllSkyRadiancePixels(
   sampleField: GalacticFieldSampler = sampleGalacticStellarAndDustField,
 ): Uint8ClampedArray {
   const pixels = rows?.pixels ?? new Uint8ClampedArray(width * height * 4);
-  const baseNight =
-    observationMode === "near-infrared"
-      ? [3, 1, 4]
-      : observationMode === "camera"
-        ? [0, 1, 3]
-        : [0, 1, 2];
-  const displayGain =
-    observationMode === "near-infrared"
-      ? 188
-      : observationMode === "camera"
-        ? 190
-        : observationMode === "dark-adapted"
-          ? 135
-          : 105;
+  const writePixel = galaxyPixelWriter(pixels,observationMode,colourGrade);
   for (let y = rows?.start ?? 0; y < (rows?.end ?? height); y += 1) {
     const latitudeRadians = Math.PI / 2 - ((y + 0.5) / height) * Math.PI;
     const cosineLatitude = Math.cos(latitudeRadians);
@@ -472,28 +459,7 @@ export function renderGalaxyAllSkyRadiancePixels(
         y: cosineLatitude * Math.sin(longitudeRadians),
         z: Math.sin(latitudeRadians),
       };
-      const response = displayResponse(
-        integrateGalaxyRadiance(observerPositionParsec, direction, observationMode, sampleField),
-        observationMode,
-        colourGrade,
-      );
-      const pixelOffset = (y * width + x) * 4;
-      pixels[pixelOffset] = clamp(
-        Math.round(baseNight[0] + displayGain * response.red ** 0.78),
-        0,
-        255,
-      );
-      pixels[pixelOffset + 1] = clamp(
-        Math.round(baseNight[1] + displayGain * response.green ** 0.78),
-        0,
-        255,
-      );
-      pixels[pixelOffset + 2] = clamp(
-        Math.round(baseNight[2] + displayGain * response.blue ** 0.78),
-        0,
-        255,
-      );
-      pixels[pixelOffset + 3] = 255;
+      writePixel((y * width + x) * 4, integrateGalaxyRadiance(observerPositionParsec, direction, observationMode, sampleField));
     }
   }
   return pixels;

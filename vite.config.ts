@@ -13,6 +13,7 @@ const isCodexSeatbeltSandbox = process.env.CODEX_SANDBOX === "seatbelt";
 
 const localBindingConfig = {
   main: "./worker/index.ts",
+  assets: { binding: "ASSETS" },
   compatibility_flags: ["nodejs_compat"],
   d1_databases: d1
     ? [
@@ -50,6 +51,21 @@ export default defineConfig(async () => {
       ...(isCodexSeatbeltSandbox
         ? { watch: { useFsEvents: false, usePolling: true } }
         : {}),
+    },
+    // Star names and the nearby catalogue rarely change. Keep their cache
+    // independent of the interactive scene and out of the landing page.
+    environments: {
+      client: {
+        build: {
+          rolldownOptions: {
+            output: {
+              codeSplitting: {
+                groups: [{ name: "stellar-catalogues", test: /public\/data\/(chinese-star-names|nearby-stars)\.json$/ }],
+              },
+            },
+          },
+        },
+      },
     },
     plugins: [
       vinext(),

@@ -112,7 +112,7 @@
   color: #f5f6ff; background: linear-gradient(0deg, #010612ed, #03081673 16%, transparent 35%);
 }
 .sky-tour button, .sky-tour a { pointer-events: auto; cursor: pointer; }
-.sky-tour button,.zoom-controls button,.welcome-hint button,.observatory-header-actions > button {
+.sky-tour button {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   background: var(--control); color: #dfebfa; border: var(--night-outline);
   border-radius: 24px; backdrop-filter: blur(12px); font: inherit; font-size: 14px;
@@ -141,95 +141,23 @@
 .tour-transport .tour-stay { width: auto; padding: 0 18px; }
 .tour-transport .tour-play { background: var(--gold); color: #151d30; border: 0; }
 .tour-transport button:hover { box-shadow: 0 0 18px #f7d39138; border-color: var(--gold); }
-.planetarium-shell.is-immersed :is(.view-reticle,.tour-trigger,.navigation-notice),
-.planetarium-shell.is-immersed .zoom-controls > button:not(.snapshot-button) { display: none; }
-.planetarium-shell.is-immersed:not(.is-touring) :is(.observatory-language,.observation-music) { display: none; }
-.planetarium-shell.is-immersed:not(.is-touring) :is(.immersion-toggle,.fullscreen-toggle,.snapshot-button) { opacity: .38; }
-.planetarium-shell.is-immersed:not(.is-touring) :is(.immersion-toggle,.fullscreen-toggle,.snapshot-button):is(:focus-visible,:hover) { opacity: 1; }
-.planetarium-shell.is-touring .zoom-controls { top: 17%; z-index: 15; }
 @media (prefers-reduced-motion:no-preference) {
   .tour-reveal { position: absolute; inset: 0; background: #050a1b; animation: tour-fade .85s ease-out both; }
   @keyframes tour-fade { from { opacity: .8; } to { opacity: 0; } }
 }
-.planetarium-shell .drag-hint { width: max-content; max-width: calc(100% - 260px); text-align: center; }
-.planetarium-shell .observatory-header-actions { top: 20px; right: 24px; }
-.planetarium-shell .tour-trigger { color: var(--gold); border-color: #e7c6925c; }
-.planetarium-shell .observation-music { position: relative; top: auto; right: auto; }
 .planetarium-shell .music-trigger { min-height: 40px; }
 .planetarium-shell .music-panel { position: absolute; top: 100%; right: 0; width: min(346px,calc(100vw - 24px)); max-height: calc(100dvh - 90px); }
-.planetarium-shell .scene-claim { max-width: calc(100vw - 880px); }
-.planetarium-shell :is(.zoom-controls, .welcome-hint) { z-index: 11; position: absolute; display: flex; align-items: center; }
-.zoom-controls { top: 45%; right: 20px; flex-direction: column; gap: 8px; }
-.zoom-controls button { width: 42px; height: 42px; padding: 0; }
-.welcome-hint { left: 50%; top: 100px; transform: translateX(-50%); border-radius: 32px; border: var(--night-outline); background: var(--control); color: #cbd8eb; backdrop-filter: blur(20px); padding: 4px 6px 4px 20px; gap: 6px; font-size: 14px; width: max-content; max-width: 90vw; }
-.welcome-hint button { padding: 0 9px; border: 0; background: none; font-size: 13px; color: var(--gold); white-space: nowrap; }
-.planetarium-shell .rail-toggle { display: none; }
-.planetarium-shell:has(:is(.planetarium-panel.is-open,.star-detail,.sky-search)) .zoom-controls,
-.planetarium-shell:has(.welcome-hint) .drag-hint { display: none; }
-.planetarium-shell .time-console { border-radius: 20px; background: #071123be; border: var(--night-outline); backdrop-filter: blur(16px); }
-.planetarium-shell .time-play { background: #f0d59f20; color: var(--gold); border-color: #efd2a245; }
-.planetarium-shell .time-slider input { accent-color: var(--gold); }
-.planetarium-shell:not(.is-immersed) .earth-time-console { display: flex; align-items: center; justify-content: center; }
-@media (min-width: 721px) and (max-width: 1100px) {
-  .planetarium-shell .time-console { grid-template-columns: auto auto minmax(180px,220px) auto auto; }
-}
 @media (max-width: 360px) {
-  .planetarium-shell .time-slider b { display: none; }
-  .planetarium-shell .time-slider > span { justify-content: center; }
-  .planetarium-shell .observing-brand-logo { display: none; }
   .planetarium-shell.is-touring .music-trigger span:last-child { display: none; }
 }
-@media (max-height: 480px) {
-  .planetarium-shell .zoom-controls { top: 47%; gap: 5px; }
-  .planetarium-shell .zoom-controls > button { width: 37px; height: 37px; min-height: 37px; }
-  .planetarium-shell .planetarium-rail .direction-buttons { display: flex; flex-direction: column; }
-}
-.planetarium-shell .planetarium-rail button, .planetarium-shell .status-actions button { border-radius: 12px; }
-.planetarium-shell .search-trigger { color: #ffe7c3; background: #191c25c4; border-color: #efd2a259; }
-.planetarium-shell .planetarium-brand img { border-radius: 50%; }
-.planetarium-shell .planetarium-rail { max-height: calc(100dvh - 195px); overflow-y: auto; scrollbar-width: none; }
-.planetarium-shell .planetarium-rail button { flex-shrink: 0; }
-.planetarium-shell .planetarium-panel.is-open, .planetarium-shell .sky-search, .planetarium-shell .star-detail { z-index: 17; }
-.planetarium-shell :is(.zoom-controls,.observatory-header-actions) button:hover { border-color: #e7c692a1; color: var(--gold); }
-
-@media(max-width: 1180px) {
-  .planetarium-shell .scene-claim { display: none; }
-  .planetarium-shell .planetarium-statusbar .view-readout { display: none; }
-}
+.planetarium-shell .sky-search, .planetarium-shell .star-detail { z-index: 17; }
 @media(max-width: 850px), (max-height: 700px) {
-  .planetarium-shell .planetarium-brand small { display: none; }
-  .planetarium-shell .rail-toggle { display: flex; align-items: center; justify-content: center; gap: 4px; }
-  .planetarium-shell .planetarium-rail:not(.rail-open)>:not(.search-trigger,.rail-toggle) { display: none; }
-  .planetarium-shell:not(.is-immersed) .planetarium-rail { display: flex; flex-direction: column; top: 74px; left: 12px; max-height: calc(100dvh - 160px); width: 96px; gap: 6px; }
-  .planetarium-shell[lang=en]:not(.is-immersed) .planetarium-rail { width: 108px; }
-  .planetarium-shell .planetarium-rail button { min-height: 41px; width: 100%; font-size: 13px; }
-  .planetarium-shell .rail-open .rail-toggle svg:last-child { transform: rotate(180deg); }
   .planetarium-shell .rail-open { padding-bottom: 8px; }
-  .planetarium-shell .planetarium-rail.rail-open button { background: #091426f0; }
-  .planetarium-shell .rail-open .rail-section-label { display: none; }
-  .planetarium-shell .time-console { border-radius: 15px; }
-  .planetarium-shell:not(.is-immersed) .planetarium-statusbar { justify-content: center; display: flex; gap: 0; }
-  .planetarium-shell .planetarium-statusbar>div:first-child { display: none; }
-  .planetarium-shell .status-actions { display: flex; width: 100%; justify-content: space-between; gap: 4px; }
-  .planetarium-shell .status-actions button { flex: 1 0 auto; min-width: 0; padding-inline: 6px; }
-  .planetarium-shell .welcome-hint { top: auto; bottom: 160px; font-size: 12px; line-height: 1.65; padding-left: 15px; border-radius: 15px; }
-  .welcome-hint button { padding: 0 5px; font-size: 12px; }
-  .zoom-controls { right: 12px; }
 }
 @media(max-width: 850px) {
-  .planetarium-shell .observatory-header-actions { right: 12px; top: 14px; gap: 6px; }
-  .observatory-header-actions > button { font-size: 12px; padding: 0 11px; gap: 5px; }
-  .planetarium-shell:not(.is-touring) .observation-music { position: absolute; right: 0; top: 59px; }
-  .planetarium-shell .observation-music .music-panel { position: fixed; top: 116px; right: 12px; max-height: calc(100dvh - 143px); }
   .planetarium-shell.is-touring .music-panel { top: 56px; max-height: calc(100dvh - 80px); }
-  .planetarium-shell .tour-trigger { position: absolute; right: 0; top: 105px; white-space: nowrap; padding-inline: 12px; }
   .planetarium-shell .music-trigger { min-height: 40px; font-size: 12px; padding-inline: 12px; white-space: nowrap; }
   .planetarium-shell .tour-back { top: 14px; left: 12px; font-size: 12px; padding-inline: 11px; gap: 4px; }
-  .planetarium-shell:has(:is(.star-detail,.sky-search,.planetarium-panel.is-open)) :is(.observation-music,.tour-trigger) { display: none; }
-  .planetarium-shell .planetarium-brand { gap: 7px; }
-  .planetarium-shell .observing-brand-logo { width: 33px; height: 33px; }
-  .planetarium-shell .compute-status { top: 180px; }
-  .planetarium-shell .navigation-notice { left: 12px; right: 12px; top: auto; bottom: 158px; transform: none; max-width: none; }
 }
 @media(max-width: 760px) and (orientation:portrait) {
   .tour-console { bottom: max(16px,env(safe-area-inset-bottom)); left: 6vw; width: 88vw; right: auto; }
@@ -243,7 +171,6 @@
   .tour-caption p, .tour-caption a { font-size: 11px; }
   .tour-transport button { min-width: 35px; min-height: 35px; width: 35px; height: 35px; font-size: 12px; }
   .tour-transport .tour-stay { width: auto; padding-inline: 10px; }
-  .planetarium-shell .welcome-hint { display: none; }
 }
 @media(prefers-reduced-motion:reduce) {
   .nf-score .nf-wave i, .music-trigger.is-playing .music-signal i { animation: none !important; }
@@ -266,10 +193,6 @@
 .music-panel .music-hint { font-size: 12px; margin: 8px 0 12px; }
 .music-panel .music-library summary { font-size: 14px; }
 .music-panel .music-group button { min-height: 40px; font-size: 13px; }
-
-
-.zoom-controls .snapshot-button { color: var(--gold); }
-.zoom-controls .snapshot-button:disabled { opacity: .4; cursor: wait; }
 .tour-directory, .snapshot-dialog {
   position: fixed; margin: auto; inset: 0; width: fit-content; min-width: min(300px,94vw);
   max-width: min(920px,94vw); max-height: 94dvh; padding: 12px 16px 16px;
@@ -287,7 +210,6 @@
 }
 .snapshot-dialog a:hover { background: #fff2dc; }
 .snapshot-dialog p { text-align: center; font-size: 14px; }
-
 
 /* Keep the two entry points, credits and music separate on short displays. */
 @media (max-width: 390px) {
@@ -344,7 +266,6 @@
 @media (max-height: 565px) and (min-width: 480px) and (max-width: 799px) {
   .nf-home .nf-header .nf-enter, .nf-home .nf-brand span, .nf-home .nf-wave { display: none; }
 }
-
 
 .sky-tour .tour-directory { pointer-events: auto; width: min(880px,94vw); padding: 14px 22px 22px; }
 .tour-directory header { position: sticky; top: -14px; z-index: 1; background: #071122; padding-block: 7px; }
@@ -416,22 +337,12 @@
   .detail-height[aria-expanded=false] svg { transform: rotate(180deg); }
   .planetarium-shell .star-detail-heading h2 { font-size: 21px; line-height: 1.4; }
   .planetarium-shell .sky-search { top: 68px; max-height: calc(100dvh - 144px); }
-  .planetarium-shell:has(.star-detail) .navigation-notice { top: 178px; bottom: auto; }
-  .planetarium-shell:has(.detail-height[aria-expanded=true]) .navigation-notice,
-  .planetarium-shell:has(.sky-search) .planetarium-rail,
-  .planetarium-shell:has(.detail-height[aria-expanded=true]) .planetarium-rail,
-  .planetarium-shell:has(:is(.sky-search,.star-detail)) :is(.time-console,.drag-hint) { display: none; }
 }
 @media (max-height: 600px) and (orientation: landscape) {
   .planetarium-shell :is(.star-detail,.sky-search) { top: 64px; bottom: auto; right: 10px; max-height: calc(100dvh - 134px); padding: 14px; }
   .planetarium-shell .star-detail { width: min(350px,45vw); }
   .planetarium-shell .sky-search { width: min(440px,calc(100vw - 145px)); }
-  .planetarium-shell:has(.star-detail) .navigation-notice {
-    left: 12px; right: min(374px,calc(45vw + 24px)); top: auto; bottom: 76px;
-    max-width: none; transform: none; font-size: 12px; padding: 8px 12px;
-  }
   .planetarium-shell :is(.star-detail-heading,.sky-search-heading) h2 { font-size: 19px; line-height: 1.4; }
-  .planetarium-shell:has(:is(.sky-search,.star-detail)) :is(.time-console,.drag-hint) { display: none; }
 }
 @media (max-height: 500px) and (orientation: landscape) {
   .planetarium-shell .sky-search { padding: 10px 14px; }
@@ -442,13 +353,6 @@
   .sky-search .search-collection button { min-height: 33px; }
   .sky-search .sky-search-help { margin-top: 6px; padding-top: 6px; }
   .sky-search ul { min-height: 68px; max-height: none; }
-}
-
-@media (max-width: 850px) and (max-height: 560px) and (orientation: landscape) {
-  .planetarium-shell:not(.is-immersed) .zoom-controls { flex-direction: row; right: 148px; top: 74px; gap: 6px; }
-  .planetarium-shell.is-immersed .zoom-controls { top: 65px; }
-  .planetarium-shell .compute-status { top: 24px; font-size: 11px; }
-  .planetarium-shell:not(:has(.star-detail)) .navigation-notice { top: 120px; left: 126px; right: 145px; bottom: auto; padding: 5px 10px; font-size: 12px; }
 }
 @media (max-height: 355px) and (orientation: landscape) {
   .planetarium-shell .sky-search .sky-search-status { font-size: 12px; margin: 2px 0; min-height: 17px; }
