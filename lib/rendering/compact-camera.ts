@@ -2,6 +2,7 @@ import { minFieldDegrees, maxFieldDegrees } from './projection.ts';
 import { SCHWARZSCHILD_PARSEC_PER_SOLAR_MASS } from '../physics/gravitational-lensing.ts';
 import type { CompactObject } from './compact-object-catalog.ts';
 import type { ViewCamera } from './contracts.ts';
+import { discCamera, discFrame, fromDisc } from './disc-frame.ts';
 
 export const lensDistanceGM = 360;
 export const sideTilt = 3;
@@ -13,14 +14,14 @@ export type LensStyle = 'art' | 'total' | 'visible' | 'lens';
 export function compactCamera(object: CompactObject, tilt: number, aspect: number, fov?: number) {
   const distance = lensDistanceGM * SCHWARZSCHILD_PARSEC_PER_SOLAR_MASS * object.massSolar / 2;
   const radians = tilt * Math.PI / 180;
-  const offset = {x:-distance*Math.cos(radians),y:0,z:distance*Math.sin(radians)};
+  const offset = fromDisc(discFrame(object),{x:-distance*Math.cos(radians),y:0,z:distance*Math.sin(radians)});
   const p = object.positionParsec;
   const width = tilt > 45 ? 17.5 : 11.5;
   const horizontal = width * Math.max(.78, aspect / 1.58);
   return {
     offset,
-    position: {x:p.x+offset.x,y:p.y,z:p.z+offset.z},
-    camera: {azimuthDegrees:0, elevationDegrees:-tilt,horizontalFieldOfViewDegrees:fov ?? Math.min(38,horizontal)},
+    position: {x:p.x+offset.x,y:p.y+offset.y,z:p.z+offset.z},
+    camera: discCamera(object,{azimuthDegrees:0,elevationDegrees:-tilt,horizontalFieldOfViewDegrees:fov ?? Math.min(38,horizontal)},true),
   };
 }
 

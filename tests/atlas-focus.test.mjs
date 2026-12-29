@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { frameAtlasTarget } from '../lib/rendering/atlas-focus.ts';
 import { deepSkyTargets } from '../lib/rendering/sky-object-catalog.ts';
-import { projectDirectionPerspective } from '../lib/rendering/projection.ts';
+import { minFieldDegrees, projectDirectionPerspective } from '../lib/rendering/projection.ts';
 import { compactObjects } from '../lib/rendering/compact-object-catalog.ts';
 import { compactCamera, lensDistanceGM, lensLink, readLensLink } from '../lib/rendering/compact-camera.ts';
 import { nearestResolvedCompact } from '../lib/rendering/compact-object-gpu.ts';
@@ -18,7 +18,7 @@ test('every atlas photograph fits the shorter viewport axis and repeated zoom ac
   const images = deepSkyTargets.filter(source => source.image);
   assert.ok(images.length >= 8);
   for (const source of images) {
-    for (const eye of [{x:-454.8,y:0,z:0}, {x:24000,y:0,z:0}, {x:-8277,y:0,z:0}, {x:0,y:0,z:8800}]) {
+    for (const eye of [{x:-454.8,y:0,z:0}, {x:24000,y:0,z:0}, {x:-8277,y:0,z:0}, {x:0,y:0,z:8800},compactObjects[2].positionParsec]) {
       const p = source.positionParsec;
       const d = {x:p.x-eye.x,y:p.y-eye.y,z:p.z-eye.z};
       for (const [w,h] of [[1920,1080],[390,844]]) {
@@ -32,12 +32,12 @@ test('every atlas photograph fits the shorter viewport axis and repeated zoom ac
         assert.equal(fit.atLimit,false,source.id+' must leave zoom headroom');
         if (first < 120) assert.ok(Math.abs(coverage(first)-.58)<1e-6,source.id);
         let last = fit;
-        for (let i=0;i<33 && !last.atLimit;i++) {
+        for (let i=0;i<50 && !last.atLimit;i++) {
           const next = frameAtlasTarget(source,eye,last.camera,up,false,-18,w/h,true);
           assert.ok(next.camera.horizontalFieldOfViewDegrees < last.camera.horizontalFieldOfViewDegrees,source.id);
           last = next;
         }
-        assert.equal(last.camera.horizontalFieldOfViewDegrees,.001);
+        assert.equal(last.camera.horizontalFieldOfViewDegrees,minFieldDegrees);
       }
     }
   }

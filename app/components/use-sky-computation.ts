@@ -10,7 +10,7 @@ export function useSkyComputation(emitters: PointSourceSample[], position: Vecto
   timeYears: number, mode: ObservationMode, grade: GalaxyColourGrade, moving: boolean,
   fieldCache:GalacticFieldCache|null=null,
   captureCoarseSky?:(request:SkyComputeRequest)=>Uint8ClampedArray|null,
-  referenceSky = false, includeModel = true, gaia?: {buffer:ArrayBuffer; excluded:number[]}, scrubbing=false, surveys?: Uint8Array | null,
+  referenceSky = false, includeModel = true, gaia?: {buffer:ArrayBuffer; excluded:number[]}, scrubbing:SkyComputeRequest['scrubbing']=false, surveys?: Uint8Array | null,
   viewReady=true, lensBackground=false) {
   const [result, setResult] = useState<(SkyComputeResult & {lensBackground?:boolean}) | null>(null);
   const [points, setPoints] = useState<SkyPointResult | null>(null);
@@ -97,7 +97,7 @@ export function useSkyComputation(emitters: PointSourceSample[], position: Vecto
         const desired=latestRef.current;
         // Map previews render at their own position, even if the pointer has
         // moved on. A completed jump still requires the requested position.
-        const dragSample=queue.layer==='points' && queue.active.scrubbing && desired?.scrubbing;
+        const dragSample=queue.layer==='points' && !!queue.active.scrubbing && queue.active.scrubbing===desired?.scrubbing;
         const lens=queue.active.lensBackground;
         const fresh='position' in message && !!desired && lens===desired.lensBackground &&
           (dragSample || Math.hypot(message.position.x-desired.position.x,message.position.y-desired.position.y,message.position.z-desired.position.z)<

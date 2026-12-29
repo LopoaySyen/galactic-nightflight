@@ -1,5 +1,5 @@
 import { GALAXY_FIELD_CACHE } from '../lib/rendering/galaxy-field-cache.ts';
-import {unpackStellarField} from '../lib/rendering/stellar-buffer.ts';
+import {unpackStellarField,STAR_STRIDE} from '../lib/rendering/stellar-buffer.ts';
 const models = ({vertices,position,timeYears}) => unpackStellarField(vertices,position,timeYears);
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -98,7 +98,17 @@ test('travel near the reported central position keeps stars and retains the shar
     assert.equal(sample[0].partial,true);
     assert.equal(sample[0].vertices.length,local.vertices.length);
     assert.ok(sample[0].vertices.every((v,i)=>v===baseline[i]));
-    const stop=await request({...drag,id:8,scrubbing:false,moving:false,width:384});
+    const [flight]=await request({...drag,id:8,scrubbing:'flight'});
+    assert.equal(flight.partial,true);
+    assert.ok(flight.vertices.length>0 && flight.vertices.length<local.vertices.length);
+    let j=0;
+    for(let i=0;i<flight.vertices.length;i+=STAR_STRIDE){
+      while(j<local.vertices.length&&local.vertices[j]!==flight.vertices[i])j+=STAR_STRIDE;
+      assert.ok(j<local.vertices.length,'flying must reuse the same physical stars');
+      for(let k=0;k<STAR_STRIDE;k++)assert.equal(local.vertices[j+k],flight.vertices[i+k]);
+      j+=STAR_STRIDE;
+    }
+    const stop=await request({...drag,id:9,scrubbing:false,moving:false,width:384});
     assert.ok(matches(stop.at(-2).vertices),'releasing at the same coordinate always restores the entire field');
     assert.ok(!stop.at(-2).partial);
   } finally { await worker.terminate(); }

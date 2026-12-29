@@ -7,7 +7,7 @@ type Layer = HTMLCanvasElement | null;
  * the browser composites it. Keeping buffers alive between frames is unnecessary. */
 export function captureSky(
   output: HTMLCanvasElement, layers: Layer[], photoLayer: Layer, view: HTMLCanvasElement,
-  areas: DeepSkyHitArea[], title: string, info: string,
+  areas: DeepSkyHitArea[], title: string, info: string,volumeId?:string,
 ) {
   const { width, height } = view;
   output.width = width;
@@ -42,6 +42,7 @@ export function captureSky(
   };
   // Include each contributing photograph, even in a wide field or after a pan.
   const ids = new Set(areas.filter(area => area.shape === 'photo').map(area => area.id));
+  if(volumeId)ids.add(volumeId);
   let cc = false;
   for (const id of ids) {
     const image = deepSkyTargetsById.get(id)?.image;

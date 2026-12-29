@@ -11,12 +11,19 @@ layout(location=0)out vec4 hit0;layout(location=1)out vec4 hit1;layout(location=
 uniform vec3 forward,cameraRight,cameraUp,observer;
 uniform vec2 tangentFov;
 uniform float spin,innerRadius;
-uniform bool traceDisc;
+uniform bool traceDisc,ambient;
+uniform mat3 worldFromDisc;
 ${kerrRayGlsl}
 void main(){
   hit0=vec4(0.0);hit1=vec4(0.0);hit2=vec4(0.0);escapeRay=vec4(0.0);
   vec2 p=uv*2.0-1.0;
   vec3 direction=normalize(forward+cameraRight*p.x*tangentFov.x+cameraUp*p.y*tangentFov.y);
+  // Keep the ordinary sky around an in-world lens. Feather outside the disc.
+  float impact=length(cross(observer,direction));
+  float coverage=ambient?(1.0-smoothstep(86.0,128.0,impact))*smoothstep(0.0,0.19,-dot(direction,normalize(observer))):1.0;
+  if(ambient && (dot(direction,observer)>=0.0 || coverage<=0.0)){
+    escapeRay.w=-1.0;return;
+  }
   float a=spin,r=length(observer),z=observer.z/r,sine=max(1e-6,length(observer.xy)/r);
   vec2 axis=dot(observer.xy,observer.xy)>0.0 ? normalize(observer.xy) : vec2(1.0,0.0);
   vec3 radial=observer/r,thetaBasis=vec3(z*axis,-sine),phiBasis=vec3(-axis.y,axis.x,0.0);
@@ -38,7 +45,7 @@ void main(){
       float dz=y.w*y.x-y.z*y.y, dxy=-y.y*s-y.z*y.w*y.x/s;
       float dphi=-(L/max(1e-12,1.0-y.z*y.z)+a*y.x*(2.0-a*L*y.x)/(1.0-y.x*(2.0-a*a*y.x)))/B;
       vec2 axisFar=vec2(cos(phi),sin(phi));
-      escapeRay=vec4(normalize(vec3(dxy*axisFar+s*y.x*dphi*vec2(-axisFar.y,axisFar.x),dz)),1.0);
+      escapeRay=vec4(worldFromDisc*normalize(vec3(dxy*axisFar+s*y.x*dphi*vec2(-axisFar.y,axisFar.x),dz)),1.0+coverage);
       break;
     }
     float h=min(y.x>.18?.025:.065,.16*max(y.x,.0003)/max(abs(y.y),1e-9));
@@ -66,7 +73,7 @@ precision highp float;
 in vec2 uv;out vec4 colour;
 uniform highp sampler2D hit0,hit1,hit2,escapeRay,discTemperature,thermal,sky,flow;
 uniform float innerRadius,spin,phase,exposure,backgroundExposure,bolometric,artistic;
-uniform bool showGrid;
+uniform bool showGrid,ambient;
 ${lensStarGlsl}
 float unpack16(vec4 v){return (v.r*256.0+v.g)/257.0;}
 vec3 spectrum(float temperature){
@@ -101,6 +108,7 @@ vec3 glowingGas(vec4 hit,float total) {
 }
 void main(){
   vec4 escaped=texture(escapeRay,uv);
+  if(escaped.w<0.0){colour=vec4(0.0);return;}
   vec3 result=vec3(0.0);float transmission=1.0;
   vec3 ray=escaped.w>.5?normalize(escaped.xyz):vec3(1,0,0);
   vec2 skyUv=vec2(atan(ray.y,ray.x)/6.283185307179586+.5,.5-asin(clamp(ray.z,-1.0,1.0))/3.141592653589793);
@@ -123,6 +131,14 @@ void main(){
     if(transmission<=0.0)break;
   }
   if(escaped.w>.5&&transmission>0.0){
+    // The initial 1x1 placeholder has no local sky yet. Retain the
+    // existing sky outside the disc until the lensed background arrives.
+    if(ambient && textureSize(sky,0).x==1){
+      float opacity=1.0-transmission;
+      vec3 disc=result/max(opacity,1e-6);
+      colour=vec4(pow(clamp(disc,0.0,1.0),vec3(1.0/2.2)),opacity*(escaped.w-1.0));
+      return;
+    }
     vec3 background=pow(texture(sky,skyUv).rgb,vec3(2.2))*exp2(backgroundExposure);
     background+=pow(lensStars(skyUv,dx,dy),vec3(2.2));
     if(showGrid){
@@ -134,5 +150,5 @@ void main(){
     }
     result+=transmission*background;
   }
-  colour=vec4(pow(clamp(result,0.0,1.0),vec3(1.0/2.2)),1.0);
+  colour=vec4(pow(clamp(result,0.0,1.0),vec3(1.0/2.2)),escaped.w>.5?escaped.w-1.0:1.0);
 }`;

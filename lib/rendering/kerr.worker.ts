@@ -26,6 +26,15 @@ async function trace(job:Job,rays=job.frame.rays,preview=job.preview):Promise<vo
   if(!cached) {
     for(let start=0;start<width*height;start+=RAY_BATCH){
       kernel(rays,start,Math.min(RAY_BATCH,width*height-start),data);
+      // The integrator uses the spin frame. Store escaped rays in the
+      // Galactic frame once, before either the shading pass or cache reuse.
+      const axes=job.frame.axes;
+      if(axes)for(let k=start*RAY_STRIDE;k<Math.min(start+RAY_BATCH,width*height)*RAY_STRIDE;k+=RAY_STRIDE){
+        const x=data[k],y=data[k+1],z=data[k+2];
+        data[k]=x*axes.x.x+y*axes.y.x+z*axes.z.x;
+        data[k+1]=x*axes.x.y+y*axes.y.y+z*axes.z.y;
+        data[k+2]=x*axes.x.z+y*axes.y.z+z*axes.z.z;
+      }
       // Let a departure or a newer camera supersede this work.
       if(start+RAY_BATCH<width*height)await new Promise(resolve=>setTimeout(resolve,0));
       if(current!==job)return;
@@ -40,7 +49,7 @@ self.onmessage=({data}:MessageEvent<SoftwareRequest>)=>{
   if('sky' in data){sky=data.sky;return;}
   if('stars' in data){stars=data.stars;return;}
   if(!data.frame){current=undefined;cache=undefined;return;}
-  const key=JSON.stringify(data.frame.rays);
+  const key=JSON.stringify([data.frame.rays,data.frame.axes]);
   // A new background, exposure or temperature does not change the rays.
   // Keep tracing and shade with the most recent inputs on completion.
   if(current?.key===key && current.preview===!!data.preview){

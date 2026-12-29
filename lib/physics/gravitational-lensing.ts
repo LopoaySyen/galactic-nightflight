@@ -4,9 +4,10 @@ import { normalizeVector, dotProduct } from './vector.ts';
 
 export const SCHWARZSCHILD_PARSEC_PER_SOLAR_MASS = 9.57083e-14;
 export interface PointLens { positionParsec: Vector3; massSolar: number }
-export interface LensView { direction: Vector3; distance: number; strength: number; shadowAngle: number; discEdgeFade?: boolean }
-export function lensView(lens: PointLens, observer: Vector3): LensView | null {
-  const offset = { x: lens.positionParsec.x-observer.x, y: lens.positionParsec.y-observer.y, z: lens.positionParsec.z-observer.z };
+export interface LensView { direction: Vector3; distance: number; strength: number; shadowAngle: number; discEdgeFade?: boolean; resolved?:boolean }
+export function lensView(lens: PointLens, observer: Vector3, relativeEye?:Vector3): LensView | null {
+  const offset = relativeEye ? {x:-relativeEye.x,y:-relativeEye.y,z:-relativeEye.z}
+    : { x: lens.positionParsec.x-observer.x, y: lens.positionParsec.y-observer.y, z: lens.positionParsec.z-observer.z };
   const distance = Math.hypot(offset.x,offset.y,offset.z);
   if (!(distance>0)) return null;
   const radius = SCHWARZSCHILD_PARSEC_PER_SOLAR_MASS * lens.massSolar;
@@ -21,7 +22,9 @@ export function einsteinAngleRadians(massSolar: number, lensDistance: number, so
  * both star drawing and picking. The resolved Kerr pass is independent. */
 export function usesOrbitTable(lens:LensView) {
   const radius=2/lens.strength;
-  return lens.distance<1 && radius>=65 && radius<RAY_MAX_IMPACT**2/2;
+  // The Kerr pass already traces the inner 128 GM/c². The outer star
+  // field only needs weak deflection, not another orbit table each frame.
+  return !lens.resolved && lens.distance<1 && radius>=65 && radius<RAY_MAX_IMPACT**2/2;
 }
 
 /** Thin point-mass lens, finite source distance. Second image has negative parity. */

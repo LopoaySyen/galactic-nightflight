@@ -4,7 +4,8 @@ import { useObservationLanguage } from './observation-language';
 import type {DeepSkyTarget} from '@/lib/rendering/sky-object-catalog';
 import type {Vector3} from '@/lib/physics/vector';
 const number=(value:number)=>value.toLocaleString('zh-CN',{maximumFractionDigits:2});
-export function DeepSkyDetail({target,observer,onClose,onCentre,photoState,onRetry,link}:{
+export function DeepSkyDetail({target,observer,onClose,onCentre,photoState,onRetry,link,flight}:{
+  flight?:React.ReactNode;
   target:DeepSkyTarget;observer:Vector3;onClose:()=>void;onCentre:()=>void;
   photoState?:'loading'|'failed';onRetry:()=>void;link?:()=>string;
 }){
@@ -16,6 +17,7 @@ export function DeepSkyDetail({target,observer,onClose,onCentre,photoState,onRet
       action={<button type="button" className="star-centre" onClick={onCentre}>{language==='en'?'Centre & zoom':'居中放大'}</button>}>
       <span>{t(target.kind)}{t(" · 目录天体")}</span><h2>{language==='en'&&target.nameEn?target.nameEn:t(target.name)}</h2>
     </ObjectHeading>
+    {flight}
     {photoState && <div className="photo-state" role="status">
       {photoState==='loading' ? (language==='en'?'Loading photograph…':'正在载入观测照片…') : <>
         {language==='en'?'Photograph unavailable':'观测照片加载失败'}

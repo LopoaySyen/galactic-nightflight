@@ -4,6 +4,7 @@ import type { SoftwareRequest } from './kerr.worker.ts';
 import { SCHWARZSCHILD_PARSEC_PER_SOLAR_MASS } from '../physics/gravitational-lensing.ts';
 import { createCameraBasis } from './projection.ts';
 import type { Vector3 } from '../physics/vector.ts';
+import { discFrame, toDisc } from './disc-frame.ts';
 
 export type SoftwareStatus='tracing'|'ready'|'failed';
 
@@ -15,10 +16,13 @@ export function createSoftwareLens(canvas:HTMLCanvasElement,report:(status:Softw
   const worker=new Worker(new URL('./kerr.worker.ts',import.meta.url),{type:'module'});
   const send=(message:SoftwareRequest)=>worker.postMessage(message);
   let id=0,revision=0,key='',last:KerrPixels|undefined;
+  // Finish one preview while keeping only the most recent requested pose.
+  // Cancelling on every animation frame can starve the WASM tracer forever.
+  let tracingPreview=false,pending:KerrImage|undefined;
   let failed=false;
   const fail=()=>{
     if(!key)return;
-    failed=true;last=undefined;
+    failed=true;last=undefined;pending=undefined;tracingPreview=false;
     ctx.clearRect(0,0,canvas.width,canvas.height);
     report('failed');
   };
@@ -28,6 +32,10 @@ export function createSoftwareLens(canvas:HTMLCanvasElement,report:(status:Softw
     canvas.width=data.width;canvas.height=data.height;
     ctx.putImageData(new ImageData(data.pixels,data.width,data.height),0,0);
     last=data;
+    if(tracingPreview){
+      tracingPreview=!!pending;
+      if(pending){send({id:++id,frame:pending,preview:true});pending=undefined;}
+    }
     if(!data.preview)report('ready');
   };
   worker.onerror=fail;
@@ -37,6 +45,7 @@ export function createSoftwareLens(canvas:HTMLCanvasElement,report:(status:Softw
     setStars(stars){revision++;send({stars});},
     render(view){
       if(!view){
+        pending=undefined;tracingPreview=false;
         if(key){key='';failed=false;last=undefined;send({id:++id});ctx.clearRect(0,0,canvas.width,canvas.height);report('ready');}
         return false;
       }
@@ -49,13 +58,21 @@ export function createSoftwareLens(canvas:HTMLCanvasElement,report:(status:Softw
       const scale=(v:Vector3,f:number)=>({x:v.x*f,y:v.y*f,z:v.z*f});
       const basis=createCameraBasis(camera),tan=Math.tan(camera.horizontalFieldOfViewDegrees*Math.PI/360);
       const factor=Math.min(1,Math.sqrt((preview?17500:230400)/(width*height)));
-      const frame:KerrImage={mass:object.massSolar,ratio,art,total,exposure,skyExposure,grid,rays:{
+      const axes=discFrame(object);
+      const frame:KerrImage={mass:object.massSolar,ratio,art,total,exposure,skyExposure,grid,ambient:view.ambient,starGain:view.starGain,axes,rays:{
         width:Math.max(1,Math.round(width*factor)),height:Math.max(1,Math.round(height*factor)),
-        eye:scale(relative,1/unit),forward:basis.forward,right:scale(basis.right,tan),
-        up:scale(basis.up,tan*height/width),spin:object.spin,disc,
+        eye:toDisc(axes,scale(relative,1/unit)),forward:toDisc(axes,basis.forward),right:toDisc(axes,scale(basis.right,tan)),
+        up:toDisc(axes,scale(basis.up,tan*height/width)),spin:object.spin,disc,
       }};
       const next=JSON.stringify([frame,preview,revision]);
-      if(next!==key){key=next;report('tracing');send({id:++id,frame,preview});}
+      if(next!==key){
+        key=next;report('tracing');
+        if(preview&&tracingPreview)pending=frame;
+        else {
+          pending=undefined;tracingPreview=preview;
+          send({id:++id,frame,preview});
+        }
+      }
       return true;
     },
     sourceDirectionAtPixel(x,y){

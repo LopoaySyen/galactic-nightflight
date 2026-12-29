@@ -306,7 +306,10 @@ test('normal sky and terrain rendering avoid GPU-to-2D readback and CPU star pro
   const source=await readFile(rendererComponentUrl,'utf8');
   assert.match(source,/createStarGpuRenderer/);
   assert.match(source,/createSkyBackgroundGpuRenderer/);
-  assert.match(source,/projectedSources = starsOnGpu \|\| resolvedCompact \? \[\]/);
+  // A local lens only covers part of the frame. The CPU fallback still
+  // needs the rest of the sky, unless a full-screen lens owns the scene.
+  assert.match(source,/const fullLens=!!encounter && !!resolvedCompact/);
+  assert.match(source,/projectedSources = starsOnGpu \|\| fullLens \? \[\]/);
   assert.doesNotMatch(source,/drawImage\(terrainGpu.canvas/);
   assert.match(source,/uploadedBackgroundRef.current !== skyComputation.pixels/);
   assert.doesNotMatch(source,/starsOnGpu = .*showBenchmarkLabels/);

@@ -12,13 +12,16 @@ export function createSkyPointerController(threshold=5) {
   return {
     get activePointerId(){return active?.id??null;},
     get secondPointerId(){return second?.id??null;},
-    begin(event:SkyPointerInput){
+    begin(event:SkyPointerInput,steering=false){
       if(active?.type==='touch' && event.pointerType==='touch' && event.pointerId!==active.id && !second){
         second={id:event.pointerId,x:event.clientX,y:event.clientY};
         active.dragged=true;
         return true;
       }
-      if(event.isPrimary===false || (event.button!==undefined && event.button!==0))return false;
+      // A first finger holding a thrust control leaves the steering finger
+      // marked secondary even though it is the only touch on the sky.
+      if((event.isPrimary===false&&!(steering&&event.pointerType==='touch')) ||
+        (event.button!==undefined && event.button!==0))return false;
       active={id:event.pointerId,type:event.pointerType,x:event.clientX,y:event.clientY,startX:event.clientX,startY:event.clientY,dragged:false};
       return true;
     },

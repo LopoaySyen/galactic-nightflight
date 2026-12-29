@@ -90,7 +90,7 @@ export class ResolvedForeground {
 
   // Append to the reusable worker buffer. The cell coordinates, population,
   // colour and velocity are independent of view direction and frame number.
-  append(buffer:Float32Array<ArrayBuffer>, count:number, observer:Vector3, years:number, mode:ObservationMode="camera") {
+  append(buffer:Float32Array<ArrayBuffer>, count:number, observer:Vector3, years:number, mode:ObservationMode="camera",preview=false) {
     const ratio = extinctionRatio(mode);
     const dt = years * PARSEC_PER_YEAR_PER_KILOMETRE_PER_SECOND;
     let x = observer.x, y = observer.y;
@@ -114,7 +114,10 @@ export class ResolvedForeground {
         if ((mid.x-x)**2+(mid.y-y)**2+(mid.z-z)**2 > border**2) continue;
         const key = c*8192 + (mv+1)*1048576;
         const n = Math.floor(perCell * localDensity(mid) + sample(a,b,key));
-        for (let i=0; i<n; i++) {
+        // During rapid transit keep a bounded, nested subset of each world
+        // cell. The central bulge can otherwise outrun the worker for seconds.
+        const visible=preview?Math.min(n,18):n;
+        for (let i=0; i<visible; i++) {
           const h = key + 11*i;
           const px = (a+sample(a,b,h+1))*size;
           const py = (b+sample(a,b,h+2))*size;
@@ -160,7 +163,7 @@ export class ResolvedForeground {
         next.set(buffer.subarray(0, count*STAR_STRIDE));
         buffer = next;
       }
-      count = appendCluster(buffer, count, observer, dt, ratio, dust);
+      count = appendCluster(buffer, count, observer, dt, ratio, dust,preview?4:1);
     }
     return {buffer,count};
   }
@@ -170,11 +173,11 @@ export class ResolvedForeground {
 // Circular motion in the spherically averaged potential preserves the radial
 // distribution at long times. Flatten the sample along z after rotation.
 const clusterSamples = 49_152;
-function appendCluster(buffer: Float32Array, count: number, eye: Vector3, dt: number, ratio: number, dust: NearbyDust) {
+function appendCluster(buffer: Float32Array, count: number, eye: Vector3, dt: number, ratio: number, dust: NearbyDust,stride:number) {
   const { halfLight, flattening, clusterMass } = nucleus;
   const { radius, far } = clusterShell;
   const massCut = (1 + (halfLight / radius) ** 2) ** -1.5;
-  for (let i = 1; i <= clusterSamples; i++) {
+  for (let i = 1; i <= clusterSamples; i+=stride) {
     const mass = (i - .5) * massCut / clusterSamples;
     const r = halfLight / Math.sqrt(mass ** (-2/3) - 1);
     const v = Math.sqrt(GRAVITATIONAL_CONSTANT_PC * (CENTRAL_BLACK_HOLE_MASS + clusterMass * mass) / r);

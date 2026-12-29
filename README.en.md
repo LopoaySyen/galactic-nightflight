@@ -90,6 +90,7 @@ In **Atlas**, select **Orion Nebula M42**. The camera centres on the nebula and 
 
 | Feature | What it does |
 | --- | --- |
+| **Free flight** | Hold W to fly along the reticle or S to reverse. On touchscreens, hold a movement button while dragging the sky with a second finger. Fly beside a black hole, star or nebula and watch it change with distance. In the atlas, choose **Fly closer** or **Fly past** for a guided trip. Lock the target and move sideways to orbit. The [model notes](public/data/space-flight.md) distinguish measured inputs from illustrative details. |
 | **Travel through space** | Jump between seven galactic presets or adjust your position with the map, distance and angle controls. Stars are reprojected individually. Use **Copy view link** under **Position** to recall your Galactic position, camera, time and layers. Reloading a black-hole close-up or an atlas photograph restores the target and zoom. You can also copy the link from its details. Earth locations are excluded. |
 | **Look and track** | Drag the sky, change the field of view and look toward the galactic centre, outskirts or poles. Enable **Track centre** under **Position** to face the Galactic Centre as you move. Drag the sky to release it. |
 | **Advance time** | Play, pause or reverse motion at 1–100,000 simulated years per real second. Optionally let the observer follow an approximate orbit. |
@@ -139,6 +140,9 @@ To start the tour, open `/observe?lang=en&tour=m42` on your site. Each stop last
 | `/` | Open object search |
 | `Esc` | Close search or object selection |
 | Arrow keys, `+` / `-` | Turn or zoom while the sky canvas has focus |
+| `F` | Open or close flight controls at your present position |
+| `W` / `S`, `A` / `D`, `Q` / `E` | Forward or back, left or right, down or up. Manual travel keeps your field of view fixed. |
+| `[` / `]`, Space | Change flight speed or brake. Drag to take control during a guided flight. |
 | “Track centre” | Track the galactic centre during travel or time playback |
 | “Tutorial” | Reopen the tutorial. Completion is saved in the current browser. |
 
@@ -222,6 +226,8 @@ With Playwright CLI installed, you can check the transition from all three black
 ```bash
 playwright-cli -s=atlas open http://127.0.0.1:5173/observe
 playwright-cli -s=atlas run-code --filename=scripts/check-atlas-navigation.js
+playwright-cli -s=atlas run-code --filename=scripts/check-space-flight.js
+playwright-cli -s=atlas run-code --filename=scripts/check-flight-devices.js
 playwright-cli -s=atlas close
 ```
 

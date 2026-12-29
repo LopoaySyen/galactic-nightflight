@@ -3,6 +3,7 @@ import { RAY_STRIDE, type RayFrame } from '../physics/kerr-wasm.ts';
 import { kerrDiscProfile } from '../physics/kerr.ts';
 import { thermalSpectrumTexture } from '../physics/schwarzschild.ts';
 import { LENS_COLS, LENS_ROWS } from './lens-stars.ts';
+import type { DiscFrame } from './disc-frame.ts';
 
 export interface KerrImage {
   rays:RayFrame;
@@ -13,6 +14,9 @@ export interface KerrImage {
   art:boolean;
   total:boolean;
   grid:boolean;
+  axes?:DiscFrame;
+  ambient?:boolean;
+  starGain?:number;
 }
 export type LensSky = {width:number; height:number; pixels:Uint8ClampedArray};
 export interface KerrPixels {
@@ -62,7 +66,7 @@ function gridLine(coordinate:number,span:number) {
 }
 
 function sampleStars(rgb:number[],stars:Uint16Array,u:number,v:number,duX:number,dvX:number,duY:number,dvY:number,
-  pixel:number,transmission:number) {
+  pixel:number,transmission:number,starGain:number) {
   const ax=duX*LENS_COLS,ay=dvX*LENS_ROWS,bx=duY*LENS_COLS,by=dvY*LENS_ROWS;
   const det=ax*by-ay*bx,coverage=Math.abs(det)*Math.max(1e-4,Math.sin(v*Math.PI));
   if(Math.abs(det)<1e-11||coverage>=4)return;
@@ -78,7 +82,7 @@ function sampleStars(rgb:number[],stars:Uint16Array,u:number,v:number,duX:number
       const dx=i-x+stars[cell]/65535,dy=j-y+stars[cell+1]/65535;
       const r2=((dx*by-dy*bx)**2+(dy*ax-dx*ay)**2)/(det*det);
       if(r2>30)continue;
-      const level=((signal&255)/255)**(1/.45),energy=mu*level/Math.max(.001,1-level);
+      const level=((signal&255)/255)**(1/.45),energy=starGain*mu*level/Math.max(.001,1-level);
       const intensity=(energy/(1+energy))**.45*resolved,spread=.43+.35*intensity*intensity;
       const flux=intensity*(Math.exp(-.5*r2/(spread*spread))+.043*intensity*Math.exp(-.25*r2))/255;
       red+=(stars[cell+2]>>8)*flux;green+=(stars[cell+2]&255)*flux;blue+=(signal>>8)*flux;
@@ -98,6 +102,17 @@ export function renderKerrImage(view:KerrImage,data:Float32Array,sky?:LensSky,st
   const colour=[0,0,0],rgb=[0,0,0],uv=skyCoordinates(data);
   const pixel=2*Math.hypot(view.rays.right.x,view.rays.right.y,view.rays.right.z)/width;
   for(let i=0;i<width*height;i++){
+    let coverage=1;
+    if(view.ambient){
+      const {eye,forward,right,up}=view.rays;
+      const u=2*((i%width)+.5)/width-1,v=1-2*(Math.floor(i/width)+.5)/height;
+      const x=forward.x+u*right.x+v*up.x,y=forward.y+u*right.y+v*up.y,z=forward.z+u*right.z+v*up.z;
+      if(x*eye.x+y*eye.y+z*eye.z>=0)continue;
+      const impact=Math.hypot(y*eye.z-z*eye.y,z*eye.x-x*eye.z,x*eye.y-y*eye.x)/Math.hypot(x,y,z);
+      const cosine=-(x*eye.x+y*eye.y+z*eye.z)/(Math.hypot(x,y,z)*Math.hypot(eye.x,eye.y,eye.z));
+      coverage=(1-smooth((impact-86)/42))*smooth(cosine/.19);
+      if(!coverage)continue;
+    }
     let transmission=1;
     const k=i*RAY_STRIDE;
     rgb.fill(0);
@@ -122,6 +137,13 @@ export function renderKerrImage(view:KerrImage,data:Float32Array,sky?:LensSky,st
     const x=data[k],y=data[k+1],z=data[k+2];
     if(transmission>0 && (x||y||z)) {
       if(transmission>.15){directions[i*3]=x;directions[i*3+1]=y;directions[i*3+2]=z;}
+      if(view.ambient && (!sky||sky.width===1)){
+        // Keep the already visible sky until the local panorama is ready.
+        const opacity=1-transmission;
+        for(let c=0;c<3;c++)pixels[i*4+c]=255*clamp(rgb[c]/Math.max(opacity,1e-6))**(1/2.2);
+        pixels[i*4+3]=255*coverage*opacity;
+        continue;
+      }
       const index=i*2,u=uv[index],v=uv[index+1];
       if(sky) {
         const w=sky.width,h=sky.height,a=u*w-.5,b=Math.max(0,Math.min(h-1,v*h-.5));
@@ -139,7 +161,7 @@ export function renderKerrImage(view:KerrImage,data:Float32Array,sky?:LensSky,st
           let ux=(uv[right]-u)*sx,uy=(uv[down]-u)*sy;
           ux-=Math.round(ux);uy-=Math.round(uy);
           const vx=(uv[right+1]-v)*sx,vy=(uv[down+1]-v)*sy;
-          if(stars)sampleStars(rgb,stars,u,v,ux,vx,uy,vy,pixel,transmission);
+          if(stars)sampleStars(rgb,stars,u,v,ux,vx,uy,vy,pixel,transmission,view.starGain??1);
           if(view.grid){
             const alpha=transmission*Math.max(gridLine(u*36,36*(Math.abs(ux)+Math.abs(uy))),
               gridLine(v*18,18*(Math.abs(vx)+Math.abs(vy))));
@@ -149,7 +171,7 @@ export function renderKerrImage(view:KerrImage,data:Float32Array,sky?:LensSky,st
       }
     }
     for(let c=0;c<3;c++)pixels[i*4+c]=255*clamp(rgb[c])**(1/2.2);
-    pixels[i*4+3]=255;
+    pixels[i*4+3]=255*coverage;
   }
   return {width,height,pixels,directions};
 }

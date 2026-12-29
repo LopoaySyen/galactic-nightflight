@@ -194,8 +194,10 @@ export function projectDeepSkyImageSources(
   camera: ViewCamera,
   canvasWidth: number,
   canvasHeight: number,
+  enlarge = false,
 ): ProjectedDeepSkyImage[] {
   const projectedSources: ProjectedDeepSkyImage[] = [];
+  const focalLength = canvasWidth / (2 * Math.tan(camera.horizontalFieldOfViewDegrees*Math.PI/360));
   for (const source of sources) {
     const relativePosition = relativePositionParsec(source.positionParsec, observerPositionParsec);
     if (Math.hypot(relativePosition.x,relativePosition.y,relativePosition.z) < 1e-6) continue;
@@ -207,7 +209,18 @@ export function projectDeepSkyImageSources(
       canvasHeight,
     );
     if (!Number.isFinite(projection.canvasX) || !Number.isFinite(projection.canvasY)) continue;
-    const focalLength = canvasWidth / (2 * Math.tan(camera.horizontalFieldOfViewDegrees*Math.PI/360));
+    const scale=enlarge?source.enhancedScaleMultiplier:1;
+    if(!projection.visible){
+      // Clip the physical footprint *before* projecting its two axes.
+      // At grazing incidence an endpoint can lie near the camera plane
+      // and stretch a completely off-screen photograph across the sky.
+      const radius=scale*Math.hypot(source.majorPhysicalDiameterParsec,source.minorPhysicalDiameterParsec)/2;
+      const depth=projection.forwardCosine*sky.distanceParsec;
+      const dx=Math.abs(projection.canvasX-canvasWidth/2)-canvasWidth/2;
+      const dy=Math.abs(projection.canvasY-canvasHeight/2)-canvasHeight/2;
+      if(dx*depth>radius*Math.hypot(focalLength,canvasWidth/2) ||
+        dy*depth>radius*Math.hypot(focalLength,canvasHeight/2))continue;
+    }
     const angle = source.positionAngleDegrees * Math.PI / 180;
     let rightX = focalLength * source.majorPhysicalDiameterParsec / (2*sky.distanceParsec) * Math.cos(angle);
     let rightY = focalLength * source.majorPhysicalDiameterParsec / (2*sky.distanceParsec) * Math.sin(angle);
@@ -220,7 +233,7 @@ export function projectDeepSkyImageSources(
       rightX=right.x;rightY=right.y;downX=-up.x;downY=-up.y;
     }
     if(![rightX,rightY,downX,downY].every(Number.isFinite)) continue;
-    const halfWidth=Math.abs(rightX)+Math.abs(downX),halfHeight=Math.abs(rightY)+Math.abs(downY);
+    const halfWidth=scale*(Math.abs(rightX)+Math.abs(downX)),halfHeight=scale*(Math.abs(rightY)+Math.abs(downY));
     if(projection.canvasX+halfWidth<0||projection.canvasX-halfWidth>canvasWidth||projection.canvasY+halfHeight<0||projection.canvasY-halfHeight>canvasHeight)continue;
     projectedSources.push({
       ...source,

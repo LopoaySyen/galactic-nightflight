@@ -5,16 +5,21 @@ import type {ObservationMode, PointSourceSample} from '@/lib/rendering/contracts
 import type {Vector3} from '@/lib/physics/vector';
 import {prepareGalaxyPointSources} from '@/lib/rendering/galaxy-star-renderer';
 import {starName,starAliases,polarisDescription} from '@/lib/rendering/star-identities';
+import {stellarSurfaces} from '@/lib/rendering/stellar-surfaces';
+import {pointSourcePositionAtTime} from '@/lib/physics/kinematics';
+import {subtractVector,vectorLength} from '@/lib/physics/vector';
+import {distanceLabel} from '@/lib/rendering/space-flight';
 
 const number=(value:number,digits=2)=>Number.isFinite(value)?value.toLocaleString('zh-CN',{maximumFractionDigits:digits}):'暂无数据';
-export function StarDetail({source,observer,timeYears,mode,onClose,onCentre}:{source:PointSourceSample;observer:Vector3;timeYears:number;mode:ObservationMode;onClose:()=>void;onCentre:()=>void}){
+export function StarDetail({source,observer,timeYears,mode,onClose,onCentre,flight}:{source:PointSourceSample;observer:Vector3;timeYears:number;mode:ObservationMode;onClose:()=>void;onCentre:()=>void;flight?:React.ReactNode}){
   const { t, language } = useObservationLanguage();
   const current = useMemo(() => prepareGalaxyPointSources([source], observer, Infinity, timeYears, mode)[0], [source, observer, timeYears, mode]);
   const infrared=mode==='near-infrared';
   const data = source.observedData;
   if (!data) return null;
-  const distance = current?.distanceParsec ?? 0;
+  const distance = current?.distanceParsec ?? vectorLength(subtractVector(pointSourcePositionAtTime(source,timeYears),observer));
   const en = language === 'en';
+  const surface=stellarSurfaces.find(record=>record.id===source.id);
   const yale=data.catalog==='yale-hipparcos';
   const nearby=data.catalog==='nearby-simbad';
   const title = source.displayName ? starName(source.displayName,language,source.id)
@@ -30,7 +35,8 @@ export function StarDetail({source,observer,timeYears,mode,onClose,onCentre}:{so
     <dl className="current-photometry">
       <div>
         <dt>{en ? 'Distance from you' : '距观察者'}</dt>
-        <dd>{number(distance)} pc<small>{en ? '≈ ' : '约 '}{number(distance * 3.26156)}{en ? ' ly' : ' 光年'}</small></dd>
+        <dd>{distance<.01?distanceLabel(distance):number(distance)+' pc'}<small>{en ? '≈ ' : '约 '}
+          {distance<.01 ? number(distance*3.26156*365.25*86400,1)+(en?' light-seconds':' 光秒') : number(distance*3.26156)+(en?' ly':' 光年')}</small></dd>
       </div>
       <div>
         <dt>{infrared ? (en ? 'IR equivalent' : '近红外等效星等') : (en ? 'Apparent magnitude' : '模拟视星等')}</dt>
@@ -52,8 +58,14 @@ export function StarDetail({source,observer,timeYears,mode,onClose,onCentre}:{so
       {data.rightAscensionDegrees!==undefined&&<div><dt>{language==='en'?'Right ascension (J2000)':'赤经（J2000）'}</dt><dd>{number(data.rightAscensionDegrees,4)}°</dd></div>}
       {data.declinationDegrees!==undefined&&<div><dt>{language==='en'?'Declination (J2000)':'赤纬（J2000）'}</dt><dd>{number(data.declinationDegrees,4)}°</dd></div>}
       <div><dt>{t("表面温度估计")}</dt><dd>{t(number(source.effectiveTemperatureKelvin,0))}{t(" 开尔文")}</dd></div>
+      {surface&&<div><dt>{en?'Adopted radius':'采用半径'}</dt><dd>{surface.radius} ± {surface.error} R☉</dd></div>}
     </dl>
     <button type="button" className="star-centre" onClick={onCentre}>{t("将这颗星移到视野中央")}</button>
+    {flight}
+    {surface&&<p className="object-source">{en
+      ?'The surface is illustrative. The model uses a fixed radius at the catalogue position.'
+      :'星面纹理为示意。模型采用星表位置和固定半径，不模拟伴星轨道或脉动。'}{' '}
+      <a href={surface.source} target="_blank" rel="noreferrer">{surface.reference} ↗</a></p>}
     <details><summary>{t("数据含义与来源")}</summary>
       <p>{en
         ? 'Catalogue values refer to the solar neighbourhood. The two readings above follow your position and the simulation clock. One parsec (pc) is about 3.26 light-years.'

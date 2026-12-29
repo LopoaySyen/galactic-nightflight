@@ -6,13 +6,13 @@ import {
 } from "../physics/vector.ts";
 import type { ViewCamera } from "./contracts.ts";
 
-// The Helix spans less than 0.01° from the far edge of the map. Keep
-// several zoom steps beyond the initial fit, including on portrait screens.
-export const minFieldDegrees = .001;
+// From M87 even the Helix spans only ~0.00001°. Leave several zoom steps
+// after framing it, as well as the normal Galactic observing range.
+export const minFieldDegrees = .000001;
 export const maxFieldDegrees = 140;
 
 export function fieldLabel(value:number) {
-  return value.toFixed(value<.1 ? 3 : value<1 ? 2 : value<10 ? 1 : 0)+'°';
+  return value.toFixed(value<.001?Math.min(7,1-Math.floor(Math.log10(value))):value<.1 ? 3 : value<1 ? 2 : value<10 ? 1 : 0)+'°';
 }
 
 export interface CameraBasis {

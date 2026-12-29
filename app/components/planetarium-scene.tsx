@@ -6,6 +6,13 @@ import Link from "next/link";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { stationCamera, tourStops } from "@/lib/rendering/sky-tour";
 import { DustSightline } from "./dust-sightline";
+import { FlightControls, FlyTo, modelLabel, useSpaceFlight } from './flight-controls';
+import { distanceLabel, flightDestinations, panSpaceCamera, relativePositionLabel, relativeTo, type FlightPoint, type LocalOffset } from '@/lib/rendering/space-flight';
+import { createNeighbourhood, resolvedStar, stellarHit } from '@/lib/rendering/stellar-neighbourhood';
+import { stellarSurfaces } from '@/lib/rendering/stellar-surfaces';
+import { volumeWeight } from '@/lib/rendering/deep-sky-volume';
+import { discCamera } from '@/lib/rendering/disc-frame';
+import { vectorLength, subtractVector } from '@/lib/physics/vector';
 import { SkyTour } from "./sky-tour";
 import { SkySnapshot } from "./sky-snapshot";
 import { FullscreenButton } from "./fullscreen-button";
@@ -193,6 +200,7 @@ function PlanetariumView() {
     horizontalFieldOfViewDegrees: 82,
   });
   const [galacticObserverPositionParsec, setObserverPositionParsec] = useState<Vector3>(INITIAL_OBSERVER_POSITION);
+  const [localOffset,setLocalOffset]=useState<LocalOffset>();
   const [observerVelocityKilometresPerSecond, setObserverVelocityKilometresPerSecond] = useState<Vector3>(() => circularVelocityAtPosition(INITIAL_OBSERVER_POSITION));
   const [simulationTimeYears, setSimulationTimeYears] = useState(0);
   const [earthView, setEarthView] = useState<ReturnType<typeof earthObservation> | null>(null);
@@ -242,6 +250,9 @@ function PlanetariumView() {
   const navigationPosition=encounter?.origin.view.position ?? observerPositionParsec;
   const liveCompactObjects=useMemo(()=>compactObjects.map(base=>({...compactObjectAtTime(base,simulationTimeYears),spin:blackHoleSpins[base.id]??base.spin})),[simulationTimeYears,blackHoleSpins]);
   const closeLens = encounter && liveCompactObjects.find(object=>object.id===encounter.id);
+  const preciseEye=encounter??localOffset;
+  const nearbyHole=closeLens || liveCompactObjects.find(o=>
+    vectorLength(subtractVector(o.positionParsec,observerPositionParsec))<(o.id==='m87-star'?2:.02));
   const [tutorialStep,setTutorialStep]=useState<number|null>(null);
   const [welcome, setWelcome] = useState(false);
   const [viewSection, setViewSection] = useState<'light'|'air'|'layers'>('light');
@@ -256,7 +267,7 @@ function PlanetariumView() {
   const [minimalInterface, setMinimalInterface] = useState(false);
   const atmosphereZenith = useMemo(() => earthView?.frame.zenith??localZenith(planetInclinationDegrees), [earthView,planetInclinationDegrees]);
   const camera = useMemo<ViewCamera>(() => ({ ...(centreLocked?cameraFacingGalacticCentre(observerPositionParsec,viewAngles):viewAngles),
-    upDirection: atmospherePreset === "space" ? undefined : atmosphereZenith,
+    upDirection: atmospherePreset === "space" ? (centreLocked?undefined:viewAngles.upDirection) : atmosphereZenith,
   }), [viewAngles, centreLocked, observerPositionParsec, atmospherePreset, atmosphereZenith]);
   useEffect(()=>{
     if(!centreLocked||atmospherePreset==="space")return;
@@ -282,6 +293,11 @@ function PlanetariumView() {
   const skyBackgroundRef = useRef<HTMLCanvasElement>(null);
   const photoCanvasRef = useRef<HTMLCanvasElement>(null);
   const starCanvasRef = useRef<HTMLCanvasElement>(null);
+  const nearCanvasRef=useRef<HTMLCanvasElement>(null);
+  const neighbourhoodRef=useRef<ReturnType<typeof createNeighbourhood>|undefined>(undefined);
+  const activeVolumeRef=useRef<string | undefined>(undefined);
+  const drawnModelRef=useRef<string | undefined>(undefined);
+  const [drawnModelId,setDrawnModelId]=useState<string>();
   const terrainCanvasRef = useRef<HTMLCanvasElement>(null);
   const compactCanvasRef = useRef<HTMLCanvasElement>(null);
   const compactRendererRef = useRef<CompactRenderer|null>(null);
@@ -290,6 +306,8 @@ function PlanetariumView() {
   const [lensGrid,setLensGrid]=useState(false);
   const lensSourcesRef=useRef<Uint16Array<ArrayBuffer>|undefined>(undefined);
   const lensStarsKeyRef=useRef('');
+  const flightDiscTimeRef=useRef(0);
+  const meteringRef=useRef<{key:string;stops:number} | null>(null);
   const lensSkyRef=useRef<Uint8ClampedArray|null>(null);
   const lensInitialisedRef=useRef(false);
   const starsGpuRef = useRef<StarGpuRenderer | null>(null);
@@ -343,12 +361,33 @@ function PlanetariumView() {
     return sources;
   }, [observedStars,gaiaTarget]);
   const selectedStar = selectedStarId ? observedStarsById.get(selectedStarId) : undefined;
+  const destinations=useMemo(()=>flightDestinations(liveCompactObjects,simulationTimeYears,observedStarsById),
+    [liveCompactObjects,simulationTimeYears,observedStarsById]);
   // Earth orbits within ~5 microparsecs of the reference origin. Reuse
   // its dust field and star preparation, retaining the actual topocentric
   // position for parallax, the Sun, the local horizon and object picking.
   // Surface details in the star field are independent of the small orbital
   // tilt adjustment. Only the Kerr rays need the full sub-parsec offset.
-  const fieldPosition = closeLens ? closeLens.positionParsec
+  const pilotPoint:FlightPoint={position:observerPositionParsec,local:preciseEye};
+  const flight=useSpaceFlight({
+    point:pilotPoint,camera,targets:destinations,
+    selected:selectedCompactId??closeLens?.id??selectedDeepSkyId??selectedStarId,
+    disabled:!viewReady||touring||tutorialStep!==null||previewOpen||searchOpen||!!activePanel,
+    onBegin:()=>beginFlight(),
+    onMove:(point,nextCamera)=>{
+      const positionParsec=point.position;
+      const velocityKilometresPerSecond=circularVelocityAtPosition(positionParsec);
+      observerDynamicsRef.current={positionParsec,velocityKilometresPerSecond};
+      observerEpochRef.current=observerDynamicsRef.current;
+      setObserverPositionParsec(positionParsec);setLocalOffset(point.local);
+      setObserverVelocityKilometresPerSecond(velocityKilometresPerSecond);
+      if(nextCamera)setCamera(nextCamera);
+    },
+  });
+  const {interrupt:interruptFlight,end:endFlight}=flight;
+  const travelling=flight.moving && !nearbyHole;
+  const fastTravel=travelling && flight.pace>10;
+  const fieldPosition = nearbyHole ? nearbyHole.positionParsec
     : earthActive && simulationTimeYears===0 ? SOLAR_ORIGIN : observerPositionParsec;
   const inSurvey = solarSurveyWeight(fieldPosition,simulationTimeYears)>0;
   const hasSurvey = !!fullGaia && (!includeModel || inSurvey);
@@ -363,18 +402,18 @@ function PlanetariumView() {
   const captureCoarseSky=useCallback((request:SkyComputeRequest)=>backgroundGpuRef.current?.captureCoarseSky(request.position,request.mode,request.grade,request.width,request.lensBackground)??null,[]);
   const { result: skyComputation, points: latestPoints, state: computeState } = useSkyComputation(
     galaxyPointSources, fieldPosition, simulationTimeYears, observationMode,
-    galaxyColourGrade, isPositionScrubbing || isTimePlaying,
-    galacticFieldCache,captureCoarseSky,!needsField,includeModel,fullGaia,isPositionScrubbing,surveys,viewReady && (!needsField || surveys !== undefined || allowPreview || isPositionScrubbing), !!closeLens,
+    galaxyColourGrade, isPositionScrubbing || isTimePlaying || travelling,
+    galacticFieldCache,captureCoarseSky,!needsField,includeModel,fullGaia,fastTravel?'flight':isPositionScrubbing,surveys,viewReady && (!needsField || surveys !== undefined || allowPreview || isPositionScrubbing || travelling), !!nearbyHole,
   );
   // A distant set of foreground samples must not become an apparent
   // cluster at the previous site during a jump.
   const mapSample = latestPoints && !earthActive && !encounter && !isTimePlaying &&
     (isPositionScrubbing || (latestPoints.partial && activePanel==='location'));
-  const displayPosition = mapSample ? latestPoints.position : (galacticFieldCache||earthActive||encounter)
+  const displayPosition = mapSample ? latestPoints.position : (galacticFieldCache||earthActive||nearbyHole||flight.active)
     ? observerPositionParsec : compactViewObserver(observerPositionParsec,skyComputation?.position,liveCompactObjects);
   const skyPoints = latestPoints && latestPoints.includeModel===includeModel &&
     Math.hypot(latestPoints.position.x-displayPosition.x,latestPoints.position.y-displayPosition.y,
-      latestPoints.position.z-displayPosition.z)<(isTimePlaying || isPositionScrubbing ? 50 : 1) ? latestPoints : null;
+      latestPoints.position.z-displayPosition.z)<(travelling||flight.active&&latestPoints.partial?180:isTimePlaying || isPositionScrubbing ? 50 : nearbyHole ? 3 : 1) ? latestPoints : null;
   const preparedGalaxyPointSources = useMemo(()=>earthActive?skyPoints?.sources.filter(source=>source.id!=='sun'):skyPoints?.sources,[skyPoints,earthActive]);
   const canvasField = useRef<{vertices:Float32Array; points:ReturnType<typeof unpackStellarField>} | null>(null);
   const preparedExtragalacticSources = skyPoints?.galaxies;
@@ -410,10 +449,11 @@ function PlanetariumView() {
       document.removeEventListener("visibilitychange",onVisibility);};
   },[finishSkyPointer,cancelSkyPointer]);
   const zoom = useCallback((scale: number) => {
+    interruptFlight();
     manuallyFramed.current = true;
     setTourPaused(true);
     setCamera(current => ({ ...current, horizontalFieldOfViewDegrees: zoomField(current.horizontalFieldOfViewDegrees, scale) }));
-  }, []);
+  }, [interruptFlight]);
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -434,6 +474,7 @@ function PlanetariumView() {
     if (starCanvasRef.current) starsGpuRef.current = createStarGpuRenderer(starCanvasRef.current);
     if (skyBackgroundRef.current) backgroundGpuRef.current = createSkyBackgroundGpuRenderer(skyBackgroundRef.current);
     return () => { lensInitialisedRef.current=false;lensSourcesRef.current=undefined; compactRendererRef.current?.dispose();compactRendererRef.current=null; starsGpuRef.current?.dispose(); backgroundGpuRef.current?.dispose();
+      neighbourhoodRef.current?.dispose();neighbourhoodRef.current=undefined;
       starsGpuRef.current = null; backgroundGpuRef.current = null; uploadedSourcesRef.current = undefined; uploadedBackgroundRef.current = null; };
   }, []);
 
@@ -463,15 +504,17 @@ function PlanetariumView() {
   }, [needsField, galacticFieldCache]);
 
   const nearLens = Boolean(closeLens);
+  const ambientLens=Boolean(nearbyHole && !closeLens);
+  const animateDisc=!!nearbyHole && (ambientLens || (showDisc && blackHoleArtistic));
   useEffect(()=>{
-    if(softwareStatus || !discFlowing||!showDisc||!blackHoleArtistic||atmospherePreset!=='space'||!nearLens)return;
+    if(softwareStatus || !discFlowing||!animateDisc||atmospherePreset!=='space'||flight.moving)return;
     let frame=0,last=0;
     const animate=(now:number)=>{if(!document.hidden&&last)compactRendererRef.current?.animateDisc(Math.min(.1,(now-last)/1000)*discFlowSpeed);last=now;frame=requestAnimationFrame(animate);};
     frame=requestAnimationFrame(animate);return()=>cancelAnimationFrame(frame);
-  },[softwareStatus,discFlowing,discFlowSpeed,showDisc,blackHoleArtistic,atmospherePreset,nearLens]);
+  },[softwareStatus,discFlowing,discFlowSpeed,animateDisc,atmospherePreset,flight.moving]);
 
   const relocateObserver = useCallback((positionParsec: Vector3, preserveTime=false) => {
-    setEarthView(null);
+    setEarthView(null);setLocalOffset(undefined);
     if(!preserveTime)setEncounter(null);
     const velocityKilometresPerSecond = circularVelocityAtPosition(positionParsec);
     observerDynamicsRef.current = { positionParsec, velocityKilometresPerSecond };
@@ -483,6 +526,7 @@ function PlanetariumView() {
   }, []);
 
   const resetSimulationTime = useCallback(() => {
+    if(simulationTimeYears!==0)setLocalOffset(undefined);
     const follow=encounter,base=follow?compactObjectsById.get(follow.id):undefined;
     const position=base&&follow?{x:base.positionParsec.x+follow.offset.x,y:base.positionParsec.y+follow.offset.y,z:base.positionParsec.z+follow.offset.z}:observerEpochRef.current.positionParsec;
     observerDynamicsRef.current = {...observerEpochRef.current,positionParsec:position};
@@ -491,7 +535,7 @@ function PlanetariumView() {
     simulationTimeRef.current = 0;
     setSimulationTimeYears(0);
     setIsTimePlaying(false);
-  }, [encounter]);
+  }, [encounter,simulationTimeYears]);
 
   useEffect(() => {
     if (!isTimePlaying||earthActive) {
@@ -823,7 +867,7 @@ function PlanetariumView() {
   const drawSky = useCallback((capturing = false) => {
     // Show every layer from the same completed observer position while the next
     // dust integral is pending. Never combine an old dust sky with new parallax.
-    const displayLens=liveCompactObjects.map(object=>lensView(object,displayPosition)).filter(view=>view!==null).sort((a,b)=>b.strength-a.strength)[0]??null;
+    const displayLens=liveCompactObjects.map(object=>lensView(object,displayPosition,preciseEye?.id===object.id?preciseEye.offset:undefined)).filter(view=>view!==null).sort((a,b)=>b.strength-a.strength)[0]??null;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const bounds = canvas.getBoundingClientRect();
@@ -837,7 +881,7 @@ function PlanetariumView() {
     // Compile the lens renderer lazily. A resolved close-up covers the sky
     // itself, including all background starlight, so skip that full-screen pass.
     const candidate = scope === 'galaxy-prediction' && atmospherePreset === 'space'
-      ? nearestResolvedCompact(liveCompactObjects,displayPosition,camera,width,height) : undefined;
+      ? nearestResolvedCompact(liveCompactObjects,displayPosition,camera,width,height,preciseEye) : undefined;
     if (candidate && compactCanvasRef.current && !lensInitialisedRef.current) {
       lensInitialisedRef.current=true;
       compactRendererRef.current=createCompactGpuRenderer(compactCanvasRef.current);
@@ -848,11 +892,18 @@ function PlanetariumView() {
       lensSkyRef.current=null;
     }
     const resolvedCompact = compactRendererRef.current ? candidate : undefined;
-    const artisticCloseUp = !!encounter && !!resolvedCompact && (blackHoleArtistic || !showDisc);
-    if (displayLens) displayLens.discEdgeFade=artisticCloseUp;
+    const fullLens=!!encounter && !!resolvedCompact;
+    const artisticCloseUp = fullLens && (blackHoleArtistic || !showDisc);
+    if (displayLens) {
+      displayLens.discEdgeFade=!encounter || artisticCloseUp;
+      displayLens.resolved=!!resolvedCompact;
+    }
     // The disc has its own exposure. Looking away returns to the observer's sky.
-    const skyExposure=encounter && !resolvedCompact ? encounter.origin.view.exposure : displayExposureStops;
+    const adaptation=!encounter && atmospherePreset==='space' && displayLens
+      ? clamp(Math.log2(displayLens.strength*1400),0,5) : 0;
+    const skyExposure=encounter && !resolvedCompact ? encounter.origin.view.exposure : displayExposureStops-adaptation;
     const starExposure=artisticCloseUp ? blackHoleSkyExposure : skyExposure;
+    const sourceExposure=encounter?starExposure:displayExposureStops;
     const backgroundExposure=artisticCloseUp ? blackHoleSkyExposure-(showDisc?8.5:4) : skyExposure;
     const context = canvas.getContext("2d");
     if (!context) return;
@@ -861,6 +912,12 @@ function PlanetariumView() {
     context.globalCompositeOperation = "source-over"; context.globalAlpha = 1; context.filter = "none";
     context.clearRect(0, 0, width, height);
     deepSkyHitAreasRef.current=[];
+    activeVolumeRef.current=undefined;
+    const localRenderer=()=>{
+      if(neighbourhoodRef.current===undefined && nearCanvasRef.current)
+        neighbourhoodRef.current=createNeighbourhood(nearCanvasRef.current);
+      return neighbourhoodRef.current;
+    };
     const photoCanvas=photoCanvasRef.current;
     if(photoCanvas && (photoCanvas.width!==width || photoCanvas.height!==height)){photoCanvas.width=width;photoCanvas.height=height;}
     const photoContext=photoCanvas?.getContext("2d");
@@ -894,7 +951,7 @@ function PlanetariumView() {
     // full-resolution layer. No 64/128px panorama is enlarged into this view.
     const backgroundWidth = Math.min(width,1600);
     const backgroundHeight = Math.max(1,Math.round(backgroundWidth*height/width));
-    const backgroundOnGpu = !resolvedCompact && scope === "galaxy-prediction" && !!(galacticFieldCache || skyComputation) && !!backgroundGpu?.render(camera, backgroundWidth, backgroundHeight,
+    const backgroundOnGpu = !fullLens && scope === "galaxy-prediction" && !!(galacticFieldCache || skyComputation) && !!backgroundGpu?.render(camera, backgroundWidth, backgroundHeight,
       atmosphereZenith, sunDirection, sunAltitudeDegrees, atmospherePreset, observationMode, backgroundExposure, displayLens,earthActive?fieldPosition:displayPosition,galaxyColourGrade);
     if (skyBackgroundRef.current) skyBackgroundRef.current.style.visibility = backgroundOnGpu ? "visible" : "hidden";
     const starsGpu = starsGpuRef.current;
@@ -904,22 +961,25 @@ function PlanetariumView() {
       uploadedSourcesRef.current = preparedGalaxyPointSources;
     }
     if(skyPoints && resolvedCompact && preparedGalaxyPointSources) {
-      const cut=displayLens?.distance ?? 0;
-      const key=[displayPosition.x,displayPosition.y,displayPosition.z,simulationTimeYears,starExposure,observationMode,galaxyColourGrade,cut].join('|');
+      // A common source sphere supplies all rays in a small neighbourhood.
+      // Do not repack half a million cells for every metre of local motion.
+      const anchor=nearbyHole?.positionParsec??displayPosition;
+      const cut=nearbyHole ? 0 : displayLens?.distance ?? 0;
+      const key=[anchor.x,anchor.y,anchor.z,simulationTimeYears,sourceExposure,observationMode,galaxyColourGrade,cut].join('|');
       if(key!==lensStarsKeyRef.current) {
         lensSourcesRef.current=packLensStars({sources:[skyPoints.vertices, packStarVertices(preparedGalaxyPointSources,skyPoints.position)],
-          origin:skyPoints.position,epoch:skyPoints.timeYears}, displayPosition,simulationTimeYears,cut,
-          observationMode,starExposure,galaxyColourGrade==='immersive',lensSourcesRef.current);
+          origin:skyPoints.position,epoch:skyPoints.timeYears}, anchor,simulationTimeYears,cut,
+          observationMode,sourceExposure,galaxyColourGrade==='immersive',lensSourcesRef.current);
         compactRendererRef.current?.setStars(lensSourcesRef.current);
         lensStarsKeyRef.current=key;
       }
     }
     const starsOnGpu = scope === "galaxy-prediction" && !!skyPoints && !!starsGpu?.render(camera,
       displayPosition, simulationTimeYears, width, height, pixelRatio, atmosphereZenith, atmospherePreset,
-      observationMode, starExposure, sunAltitudeDegrees, scintillationTimeRef.current, scintillationActive, resolvedCompact?null:displayLens,resolvedCompact?(displayLens?.distance??0):0,galaxyColourGrade==='immersive');
+      observationMode, starExposure, sunAltitudeDegrees, scintillationTimeRef.current, scintillationActive, fullLens?null:displayLens,fullLens?(displayLens?.distance??0):0,galaxyColourGrade==='immersive');
     if (starCanvasRef.current) starCanvasRef.current.style.visibility = starsOnGpu ? "visible" : "hidden";
 
-    if (scope === "galaxy-prediction" && !resolvedCompact && !backgroundOnGpu) {
+    if (scope === "galaxy-prediction" && !fullLens && !backgroundOnGpu) {
       const radianceWidth = isSkyDragging ? 240 : 480;
       const radianceHeight = Math.max(1, Math.round(radianceWidth * height / width));
       if (!radianceCanvasRef.current) radianceCanvasRef.current = document.createElement("canvas");
@@ -989,19 +1049,39 @@ function PlanetariumView() {
     let framedPhoto=false;
     if (
       scope === "galaxy-prediction" &&
-      !resolvedCompact && showDeepSkyImages &&
+      !fullLens && showDeepSkyImages &&
       photoContext &&
       observationMode === "camera"
     ) {
+      // A near volume can surround the camera even when its centre has
+      // crossed behind us. Cull the distant photographs independently.
+      let blend=0;
+      if(atmospherePreset==='space')for(const source of deepSkyImageSources){
+        if(source.objectClass==='galaxy'&&!showExtragalactic)continue;
+        const weight=volumeWeight(source,displayPosition);
+        if(!weight)continue;
+        const image=deepSkyImagesRef.current.get(source.id)?.[galaxyColourGrade];
+        if(!image){if(!photoStatus[source.id])requestPhoto(source);continue;}
+        const opacity=galaxyColourGrade==='immersive'?Math.sqrt(source.cameraOpacity):source.cameraOpacity;
+        const gain=weight*opacity*(1-Math.exp(-(2**displayExposureStops)));
+        if(localRenderer()?.volume(image,source,displayPosition,camera,photoContext,gain)){
+          activeVolumeRef.current=source.id.replace(/-image$/,'');
+          if(source.id===selectedDeepSky?.image?.id)framedPhoto=true;
+          blend=weight;break;
+        }
+      }
       const projectedImages = projectDeepSkyImageSources(
         deepSkyImageSources,
         displayPosition,
         camera,
         width,
         height,
+        enhanceDeepSkyScale,
       );
       for (const source of projectedImages) {
         if (source.objectClass === "galaxy" && !showExtragalactic) continue;
+        const weight=source.id===activeVolumeRef.current+'-image'?blend:0;
+        if(weight===1)continue;
         const altitudeDegrees = altitudeFromSkyDirection(source.skyDirection, atmosphereZenith);
         const atmosphereMagnitude = atmosphericExtinctionMagnitude(
           altitudeDegrees,
@@ -1009,7 +1089,7 @@ function PlanetariumView() {
           observationMode,
         );
         if (!Number.isFinite(atmosphereMagnitude)) continue;
-        const scaleMultiplier = enhanceDeepSkyScale ? source.enhancedScaleMultiplier : 1;
+        const scaleMultiplier = enhanceDeepSkyScale ? 1+(1-weight)*(source.enhancedScaleMultiplier-1) : 1;
         const majorPixels = 2 * Math.hypot(source.imageRightCanvasX, source.imageRightCanvasY) * scaleMultiplier;
         const minorPixels = 2 * Math.hypot(source.imageDownCanvasX, source.imageDownCanvasY) * scaleMultiplier;
         if (majorPixels < 1 || minorPixels < 1) continue;
@@ -1028,7 +1108,7 @@ function PlanetariumView() {
           source.imageDownCanvasX*scaleMultiplier, source.imageDownCanvasY*scaleMultiplier, source.canvasX, source.canvasY);
         photoContext.globalCompositeOperation = "screen";
         const opacity = galaxyColourGrade === "immersive" ? Math.sqrt(source.cameraOpacity) : source.cameraOpacity;
-        photoContext.globalAlpha = Math.min(1, opacity * atmosphereTransmission * enlargementSurfaceBrightness
+        photoContext.globalAlpha = Math.min(1, (1-weight)*opacity * atmosphereTransmission * enlargementSurfaceBrightness
           * (1-Math.exp(-Math.pow(2,displayExposureStops))));
         photoContext.imageSmoothingEnabled = true;
         photoContext.imageSmoothingQuality = "high";
@@ -1050,7 +1130,7 @@ function PlanetariumView() {
       }
     }
 
-    if (scope === "galaxy-prediction" && !resolvedCompact && showExtragalactic) {
+    if (scope === "galaxy-prediction" && !fullLens && showExtragalactic) {
       const galaxies = projectPreparedExtragalacticSources(
         preparedExtragalacticSources ?? [],
         camera,
@@ -1164,10 +1244,10 @@ function PlanetariumView() {
     }
 
     if (!skyPoints) canvasField.current = null;
-    if (!starsOnGpu && !resolvedCompact && skyPoints && canvasField.current?.vertices !== skyPoints.vertices) {
+    if (!starsOnGpu && !fullLens && skyPoints && canvasField.current?.vertices !== skyPoints.vertices) {
       canvasField.current = {vertices:skyPoints.vertices, points:unpackStellarField(skyPoints.vertices,skyPoints.position,skyPoints.timeYears,skyPoints.gaiaRows)};
     }
-    const projectedSources = starsOnGpu || resolvedCompact ? [] :
+    const projectedSources = starsOnGpu || fullLens ? [] :
       scope === "galaxy-prediction"
         ? projectPreparedGalaxyPointSources(
             (preparedGalaxyPointSources ?? []).concat(canvasField.current?.points ?? []),
@@ -1317,17 +1397,32 @@ function PlanetariumView() {
     }
     context.globalCompositeOperation = "source-over";
 
-    if (scope === "galaxy-prediction" && !resolvedCompact) {
-      const labelledSources=showBenchmarkLabels?namedPreparedStars:namedPreparedStars.filter(source=>source.id==='sun');
+    const disc=scope==='galaxy-prediction'&&!fullLens&&atmospherePreset==='space'
+      ?resolvedStar(destinations,displayPosition,camera,width,height):undefined;
+    if (scope === "galaxy-prediction" && !fullLens) {
+      const labelledSources=namedPreparedStars.filter(source=>source.id!==disc?.id && (showBenchmarkLabels||source.id==='sun'));
       const namedStars = projectPreparedGalaxyPointSources(labelledSources, camera, width, height, displayPosition, simulationTimeYears, displayLens);
       drawObservedStarLabels(context, namedStars, pixelRatio, width, height, atmosphereZenith, atmospherePreset, observationMode, sunAltitudeDegrees, language);
     }
+    const surfaceActive=disc&&localRenderer()?.surface(disc,camera,width,height);
+    if(nearCanvasRef.current)nearCanvasRef.current.style.visibility=surfaceActive?'visible':'hidden';
+    const now=performance.now();
+    const flowSeconds=flight.moving&&discFlowing&&flightDiscTimeRef.current
+      ? Math.min(.1,(now-flightDiscTimeRef.current)/1000)*discFlowSpeed : 0;
+    flightDiscTimeRef.current=flight.moving&&resolvedCompact?now:0;
+    if(resolvedCompact&&!encounter){
+      const {massSolar,spin}=resolvedCompact,key=[massSolar,spin,blackHoleAccretionLog].join('|');
+      if(meteringRef.current?.key!==key)meteringRef.current={
+        key,stops:kerrCameraExposure(massSolar,spin,10**blackHoleAccretionLog,true)};
+    }
     const compactActive=compactRendererRef.current?.render(resolvedCompact ? {
       object:resolvedCompact,observer:displayPosition,camera,width:backgroundWidth,height:backgroundHeight,
-      exposure:displayExposureStops,ratio:10**blackHoleAccretionLog,bolometric:blackHoleBolometric,
-      artistic:!!encounter && blackHoleArtistic,backgroundExposure,
-      relativeOffset:encounter?.id===resolvedCompact.id ? encounter.offset : undefined,
-      showDisc:!encounter || showDisc,preview:!capturing && (isSkyDragging || adjustingLens),
+      exposure:displayExposureStops+(encounter?0:meteringRef.current?.stops??0),
+      starGain:2**(-adaptation),flowSeconds,
+      ratio:10**blackHoleAccretionLog,bolometric:!encounter || blackHoleBolometric,
+      artistic:!encounter || blackHoleArtistic,backgroundExposure,ambient:!encounter,
+      relativeOffset:preciseEye?.id===resolvedCompact.id ? preciseEye.offset : undefined,
+      showDisc:!encounter || showDisc,preview:!capturing && (isSkyDragging || adjustingLens || flight.moving),
       grid:!!encounter && !showDisc && lensGrid,
     } : null);
     const software=compactRendererRef.current?.software;
@@ -1343,6 +1438,11 @@ function PlanetariumView() {
     }
     if(compactCanvasRef.current)compactCanvasRef.current.style.visibility=compactActive&&!software?'visible':'hidden';
     if(compactSoftwareRef.current)compactSoftwareRef.current.style.visibility=compactActive&&software?'visible':'hidden';
+    const body=compactActive?resolvedCompact?.id:surfaceActive?disc?.id:activeVolumeRef.current;
+    if(!capturing && drawnModelRef.current!==body){
+      drawnModelRef.current=body;
+      setDrawnModelId(body);
+    }
     const selectedObjectPosition=selectedStar?pointSourcePositionAtTime(selectedStar,simulationTimeYears):selectedDeepSky?.positionParsec??selectedCompact?.positionParsec;
     if(!capturing&&scope==="galaxy-prediction"&&selectedObjectPosition&&!framedPhoto&&!resolvedCompact&&!(earthActive&&selectedStar?.id==='sun')){
       const direction={x:selectedObjectPosition.x-displayPosition.x,y:selectedObjectPosition.y-displayPosition.y,z:selectedObjectPosition.z-displayPosition.z};
@@ -1441,7 +1541,7 @@ function PlanetariumView() {
         context.drawImage(projectionCanvas, 0, 0, width, height);
       }
     }
-  }, [displayPosition,fieldPosition,earthSettings,earthView,earthActive,atmospherePreset, atmosphereZenith, camera, displayExposureStops, planetInclinationDegrees, simulationTimeYears, skyComputation, skyPoints, photoStatus, requestPhoto, drawCurve, enhanceDeepSkyScale, galaxyColourGrade, isSkyDragging, observationMode, planetTerrainAssetVersion, preparedExtragalacticSources, preparedGalaxyPointSources, namedPreparedStars, selectedStar, selectedDeepSky, selectedCompact, scope, showBenchmarkLabels, showDeepSkyImages, showCoordinateGrid, showExtragalactic, showGalacticPlane, sunAltitudeDegrees, sunDirection, language, t, scintillationActive, blackHoleAccretionLog, blackHoleBolometric, blackHoleArtistic, blackHoleSkyExposure, liveCompactObjects, encounter, showDisc, adjustingLens, lensGrid, galacticFieldCache, scheduleDraw]);
+  }, [displayPosition,fieldPosition,earthSettings,earthView,earthActive,atmospherePreset, atmosphereZenith, camera, displayExposureStops, planetInclinationDegrees, simulationTimeYears, skyComputation, skyPoints, photoStatus, requestPhoto, drawCurve, enhanceDeepSkyScale, galaxyColourGrade, isSkyDragging, observationMode, planetTerrainAssetVersion, preparedExtragalacticSources, preparedGalaxyPointSources, namedPreparedStars, selectedStar, selectedDeepSky, selectedCompact, scope, showBenchmarkLabels, showDeepSkyImages, showCoordinateGrid, showExtragalactic, showGalacticPlane, sunAltitudeDegrees, sunDirection, language, t, scintillationActive, blackHoleAccretionLog, blackHoleBolometric, blackHoleArtistic, blackHoleSkyExposure, liveCompactObjects, destinations, encounter, nearbyHole, preciseEye, flight.moving, discFlowing, discFlowSpeed, showDisc, adjustingLens, lensGrid, galacticFieldCache, scheduleDraw]);
 
   useEffect(() => { latestDrawRef.current = drawSky; scheduleDraw(); }, [drawSky, scheduleDraw]);
   useEffect(() => {
@@ -1480,7 +1580,7 @@ function PlanetariumView() {
     setWelcome(false);
     try { rememberObservationTutorial(window.localStorage); } catch { /* session only */ }
   };
-  const startTutorial=()=>{if(encounter)restoreSite(encounter.origin);setWelcome(false);cancelSkyPointer();setIsTimePlaying(false);setMinimalInterface(false);setSearchOpen(false);setSelectedStarId(null);setSelectedDeepSkyId(null);setSelectedCompactId(null);setActivePanel(null);setTutorialStep(0);};
+  const startTutorial=()=>{flight.end();if(encounter)restoreSite(encounter.origin);setWelcome(false);cancelSkyPointer();setIsTimePlaying(false);setMinimalInterface(false);setSearchOpen(false);setSelectedStarId(null);setSelectedDeepSkyId(null);setSelectedCompactId(null);setActivePanel(null);setTutorialStep(0);};
   const changeTutorialStep=(step:number)=>{setViewSection('light');setActivePanel(observationTutorialSteps[step].panel);setTutorialStep(step);};
   const finishTutorial=()=>{try{rememberObservationTutorial(window.localStorage);}catch{/* Storage may be disabled. */}setTutorialStep(null);setActivePanel(null);canvasRef.current?.focus();};
   const toggleCentreLock=()=>{
@@ -1504,7 +1604,8 @@ function PlanetariumView() {
     scheduleDraw();
     const station = tourIndex === null ? null : tourStops[tourIndex];
     const visible = (id:string) => deepSkyHitAreasRef.current.some(area=>area.id===id);
-    const title = station && visible(station.id) ? station.name[language]
+    const title = drawnModel ? (en?drawnModel.nameEn:drawnModel.name)+' · '+modelLabel(drawnModel,en)
+      : station && visible(station.id) ? station.name[language]
       : selectedDeepSky && visible(selectedDeepSky.id) ? (language==='en' ? selectedDeepSky.nameEn ?? t(selectedDeepSky.name) : selectedDeepSky.name)
       : closeLens ? (language==='en' ? closeLens.nameEn : closeLens.name)
       : t("银河夜航");
@@ -1513,12 +1614,13 @@ function PlanetariumView() {
       `${t('视场角 ')}${fieldLabel(field)}`,
       `${headingLabel}${heading.toFixed(1)}°`,
       `${altitudeLabel}${altitude.toFixed(1)}°`].join('  ·  ');
-    return captureSky(output, [skyBackgroundRef.current, compactCanvasRef.current, compactSoftwareRef.current, view,
-      photoCanvasRef.current, starCanvasRef.current, terrainCanvasRef.current],
-      photoCanvasRef.current, view, deepSkyHitAreasRef.current, title, info);
+    const lenses=[compactCanvasRef.current,compactSoftwareRef.current];
+    return captureSky(output, [skyBackgroundRef.current,...(encounter?lenses:[]),view,
+      photoCanvasRef.current,starCanvasRef.current,nearCanvasRef.current,...(encounter?[]:lenses),terrainCanvasRef.current],
+      photoCanvasRef.current, view, deepSkyHitAreasRef.current, title, info,activeVolumeRef.current);
   };
   const saveView = ():SkyView => ({
-    position:observerPositionParsec,camera,year:simulationTimeYears,
+    position:observerPositionParsec,local:localOffset,camera,year:simulationTimeYears,
     epoch:observerEpochRef.current.positionParsec,velocity:observerVelocityKilometresPerSecond,
     mode:observationMode,grade:galaxyColourGrade,atmosphere:atmospherePreset,
     exposure:displayExposureStops,inclination:planetInclinationDegrees,
@@ -1532,12 +1634,12 @@ function PlanetariumView() {
     const origin=encounter.origin.earth ? new URL(window.location.pathname,window.location.origin).href
       : observationLink(window.location.href,language,encounter.origin.view);
     return lensLink(origin,{id:closeLens.id,tilt:encounter.tilt,style:lensStyle,spin:closeLens.spin,
-      accretion:blackHoleAccretionLog,sky:blackHoleSkyExposure,grid:lensGrid,camera,exposure:displayExposureStops,
+      accretion:blackHoleAccretionLog,sky:blackHoleSkyExposure,grid:lensGrid,camera:discCamera(closeLens,camera,false),exposure:displayExposureStops,
       year:simulationTimeYears!==encounter.origin.view.year ? simulationTimeYears : undefined});
   };
   // Replace the current entry at an object boundary, then coalesce wheel,
   // pinch and exposure changes. Never serialise a topocentric observing site.
-  const viewedId=closeLens?.id ?? selectedDeepSkyId;
+  const viewedId=closeLens?.id ?? selectedDeepSkyId ?? (flight.active?'flight':null);
   const lastViewedId=useRef<string|null>(null);
   const syncObjectLink=useEffectEvent(()=>{
     const url=new URL(window.location.href);
@@ -1552,15 +1654,32 @@ function PlanetariumView() {
     lastViewedId.current=viewedId;
     if(touring)return;
     if(changed){syncObjectLink();return;}
-    if(!viewedId || isSkyDragging || adjustingLens || isTimePlaying || isPositionScrubbing)return;
+    if(!viewedId || flight.moving || isSkyDragging || adjustingLens || isTimePlaying || isPositionScrubbing)return;
     const timer=window.setTimeout(syncObjectLink,180);
     return ()=>window.clearTimeout(timer);
-  },[viewReady,touring,viewedId,camera,isSkyDragging,adjustingLens,isTimePlaying,isPositionScrubbing,
+  },[viewReady,touring,viewedId,flight.moving,camera,isSkyDragging,adjustingLens,isTimePlaying,isPositionScrubbing,
     earthActive,language,galaxyColourGrade,displayExposureStops,closeLens?.spin,encounter?.tilt,
     blackHoleAccretionLog,lensStyle,blackHoleSkyExposure,lensGrid,simulationTimeYears]);
   const departure = (kind:Departure['kind']):Departure => ({
     kind,view:saveView(),earth:earthSettings,current:observerDynamicsRef.current,epoch:observerEpochRef.current,
   });
+  const beginFlight=()=>{
+    if(!tripOrigin)setTripOrigin(encounter?.origin ?? (selectedCompactId ? markedFrom.current : null) ?? departure('disc'));
+    setWelcome(false);setSearchOpen(false);setActivePanel(null);setNavigationNotice('');
+    setSelectedStarId(null);setSelectedDeepSkyId(null);setSelectedCompactId(null);markedFrom.current=null;
+    setIsTimePlaying(false);setObserverFollowsDynamics(false);setCentreLocked(false);setScope('galaxy-prediction');
+    setEarthView(null);setAtmospherePreset('space');
+    setCamera({...camera,upDirection:camera.upDirection?createCameraBasis(camera).up:undefined});
+    if(earthActive)relocateObserver(observerPositionParsec,true);
+    if(encounter){
+      setLocalOffset({id:encounter.id,offset:encounter.offset});
+      setDisplayExposureStops(encounter.origin.view.exposure);
+      setEncounter(null);setAdjustingLens(false);
+    }
+    if(selectedDeepSkyId){setShowDeepSkyImages(true);setShowExtragalactic(true);setObservationMode('camera');}
+    setEnhanceDeepSkyScale(false);
+    canvasRef.current?.focus();
+  };
   const restoreOptics = (view:SkyView) => {
     setCamera(view.camera);setCentreLocked(view.locked);setAtmospherePreset(view.atmosphere);
     setDisplayExposureStops(view.exposure);setObservationMode(view.mode);setGalaxyColourGrade(view.grade);
@@ -1572,6 +1691,7 @@ function PlanetariumView() {
   };
   const restoreSite = (site:Departure) => {
     const {current,epoch,view}=site;
+    flight.end();setLocalOffset(view.local);
     setEncounter(null);setAdjustingLens(false);markedFrom.current=null;
     observerDynamicsRef.current=current;
     observerEpochRef.current=epoch;
@@ -1588,6 +1708,7 @@ function PlanetariumView() {
   // or exposure until the event ends, so compute the new direction from that
   // same snapshot, including the orbital epoch and Earth's topocentric view.
   const ordinarySky = () => {
+    flight.end();
     const view = encounter?.origin.view ?? saveView();
     const earth = encounter ? restoreSite(encounter.origin) : earthView;
     return { view, earth, zenith:earth?.frame.zenith ?? localZenith(view.inclination) };
@@ -1642,6 +1763,7 @@ function PlanetariumView() {
     const view = readObservationLink(params);
     if (view) {
       relocateObserver(view.position);
+      setLocalOffset(view.local);
       if (view.year) {
         simulationTimeRef.current=view.year;
         setSimulationTimeYears(view.year);
@@ -1713,11 +1835,11 @@ function PlanetariumView() {
         event.preventDefault();
         setGalaxyColourGrade(current=>current==='immersive'?'observational':'immersive');
       }
-      if(event.key==="/"){event.preventDefault();cancelSkyPointer();setNavigationNotice("");setSearchOpen(true);setMinimalInterface(false);setActivePanel(null);setSelectedStarId(null);setSelectedDeepSkyId(null);setSelectedCompactId(null);}
+      if(event.key==="/"){event.preventDefault();endFlight();cancelSkyPointer();setNavigationNotice("");setSearchOpen(true);setMinimalInterface(false);setActivePanel(null);setSelectedStarId(null);setSelectedDeepSkyId(null);setSelectedCompactId(null);}
       if(event.key==="Escape"){setMinimalInterface(false);setActivePanel(null);setNavigationNotice("");setSearchOpen(false);setSelectedStarId(null);setSelectedDeepSkyId(null);setSelectedCompactId(null);canvasRef.current?.focus();}
     };
     window.addEventListener("keydown",onKey);return()=>window.removeEventListener("keydown",onKey);
-  },[cancelSkyPointer,tutorialStep,touring,nearLens,previewOpen,searchOpen,scope,observationMode]);
+  },[cancelSkyPointer,tutorialStep,touring,nearLens,previewOpen,searchOpen,scope,observationMode,endFlight]);
 
   const focusDeepSky=(source:DeepSkyTarget,magnify=false)=>{
     const {view,earth,zenith}=ordinarySky();
@@ -1740,6 +1862,8 @@ function PlanetariumView() {
     setNavigationNotice(target.switchToSpace
       ? (en?'Switched to space to avoid daylight or the horizon.':'已切换到无大气视图，避开日光或地平线遮挡。')
       : magnify && target.atLimit ? (en?'Maximum zoom reached.':'已到最大倍率。')
+      : source.image && (target.switchToSpace || view.atmosphere==='space') && volumeWeight(source.image,view.position)>0
+        ? (en?'Nearby view uses illustrative depth.':'近处按观测照片模拟三维结构，景深为示意。')
       : source.image ? (en?'Observation photograph from Earth.':'正在查看地球视角的观测照片。')
       : (en?'Target centred. Faint objects may need more exposure.':'已居中。暗弱天体可能需要提高曝光。'));
   };
@@ -1750,7 +1874,8 @@ function PlanetariumView() {
     cancelSkyPointer();setCentreLocked(false);setIsTimePlaying(false);setScope('galaxy-prediction');
     setSelectedStarId(null);setSelectedDeepSkyId(null);setSelectedCompactId(object.id);setSearchOpen(false);setActivePanel(null);
     const {positionParsec:p}=compactObjectAtTime(compactObjectsById.get(object.id)!,view.year);
-    const v={x:p.x-view.position.x,y:p.y-view.position.y,z:p.z-view.position.z};
+    const v=view.local?.id===object.id ? {x:-view.local.offset.x,y:-view.local.offset.y,z:-view.local.offset.z} :
+      {x:p.x-view.position.x,y:p.y-view.position.y,z:p.z-view.position.z};
     if(Math.hypot(v.x,v.y,v.z)<1e-12){
       setNavigationNotice(en?'At the position of this black hole. Choose a close-up to see it.':'当前位于黑洞坐标。请选择近景视角。');
       return;
@@ -1758,13 +1883,14 @@ function PlanetariumView() {
     const target=resolveQuickView(v,view.camera,zenith,view.atmosphere!=='space');
     setCamera({...target.camera,horizontalFieldOfViewDegrees:30});
     if(target.switchToSpace)setAtmospherePreset('space');
-    setNavigationNotice(en?'Direction marked. Choose a close-up to resolve the black hole.':'已标记方向。进入近景可查看黑洞和吸积盘。');
+    setNavigationNotice(en?'Fly closer to resolve the disc, or hold W to move forward.':'可飞近观察吸积盘，也可以按住 W 沿准星前进。');
   };
   const meteredExposure = (object:CompactObject,style=lensStyle,log=blackHoleAccretionLog)=>
     kerrCameraExposure(object.massSolar,object.spin,10**log,style!=='visible');
   const enterLens=(object:CompactObject,tilt:number,fit=false,linked?:LensLink)=>{
     cancelSkyPointer();setCentreLocked(false);setScope('galaxy-prediction');
     setSelectedStarId(null);setSelectedDeepSkyId(null);setSelectedCompactId(object.id);setSearchOpen(false);setActivePanel(null);
+    flight.end();
     const origin=encounter?.origin ?? (selectedCompactId===object.id ? markedFrom.current : null) ?? departure('black-hole');
     const rect=canvasRef.current?.getBoundingClientRect();
     const pose=compactCamera(object,tilt,rect?.height ? rect.width/rect.height : 1,
@@ -1775,7 +1901,7 @@ function PlanetariumView() {
     setObserverFollowsDynamics(false);setAtmospherePreset('space');setObservationMode('camera');
     setShowCoordinateGrid(false);setShowGalacticPlane(false);setViewSection('light');
     if(encounter?.id!==object.id)setDisplayExposureStops(linked?.exposure ?? meteredExposure(object,linked?.style,linked?.accretion));
-    setCamera(linked?.camera ?? pose.camera);
+    setCamera(linked?.camera ? discCamera(object,linked.camera,true) : pose.camera);
     setNavigationNotice('');setWelcome(false);
   };
   const reopenLens=()=>{
@@ -1783,7 +1909,7 @@ function PlanetariumView() {
     setActivePanel(null);setSearchOpen(false);setSelectedStarId(null);setSelectedDeepSkyId(null);
     setSelectedCompactId(closeLens.id);setNavigationNotice('');
   };
-  const selectSearchResult=(entry:SkySearchEntry, gaia?:PointSourceSample)=>{
+  const selectSearchResult=(entry:Pick<SkySearchEntry,'kind'|'id'>, gaia?:PointSourceSample)=>{
     if(entry.kind==="deep-sky"){const target=deepSkyTargetsById.get(entry.id);if(target)focusDeepSky(target);return;}
     if(entry.kind==='compact'){const object=compactObjectsById.get(entry.id);if(object)focusCompact(object);return;}
     setSelectedCompactId(null);
@@ -1931,6 +2057,7 @@ function PlanetariumView() {
   const pan = (dx: number,dy: number) => {
     // A deliberate pan takes over from tracking at the actual live bearing.
     // A tap or a zoom alone keeps tracking.
+    flight.steer();
     if (centreLocked) {
       setCamera(camera);
       setCentreLocked(false);
@@ -1940,14 +2067,19 @@ function PlanetariumView() {
       const frame = earthView?.frame ?? planetaryFrame(planetInclinationDegrees);
       setCamera(current=>turnInLocalFrame(current,frame,dx,dy));
     } else {
-      setCamera(current=>({...current, azimuthDegrees:normalizeDegrees(current.azimuthDegrees+dx),
-        elevationDegrees:clamp(current.elevationDegrees+dy,-89.9,89.9)}));
+      setCamera(current=>current.upDirection?panSpaceCamera(current,dx,dy):
+        {...current, azimuthDegrees:normalizeDegrees(current.azimuthDegrees+dx),
+          elevationDegrees:clamp(current.elevationDegrees+dy,-89.9,89.9)});
     }
   };
   const en = language === 'en';
   const site = observerPresets.find(({position:p}) => Math.hypot(p.x-observerPositionParsec.x,p.y-observerPositionParsec.y,p.z-observerPositionParsec.z)<.001);
   const atCluster=Math.hypot(observerPositionParsec.x+20,observerPositionParsec.y,observerPositionParsec.z)<.001;
+  const drawnModel=drawnModelId?destinations.find(body=>body.id===drawnModelId):undefined;
+  const localBody=flight.active && drawnModel;
   const siteName = earthSettings ? (en?'Earth':'地球') : closeLens ? (en?closeLens.nameEn:closeLens.name)
+    : localBody ? (en?'Relative position':'相对位置')+' · X / Y / Z'
+    : drawnModel ? (en?drawnModel.nameEn:drawnModel.name)
     : atCluster ? (en?'Nuclear cluster':'核星团') : site ? t(site.name) : en?'Free position':'自定义位置';
   const fieldAngle = fieldLabel(camera.horizontalFieldOfViewDegrees);
   const hasDetail = !!(selectedStar || selectedDeepSky || (selectedCompact && !searchOpen && !activePanel));
@@ -1955,8 +2087,8 @@ function PlanetariumView() {
     : observationMode==='camera' && showDeepSkyImages ? selectedDeepSky?.image?.id : undefined;
   const waitingForPhoto = !!photoId && photoStatus[photoId] !== 'ready';
   const waitingForStars = !skyPoints || skyPoints.infrared !== (observationMode==='near-infrared') || skyPoints.partial || (!isTimePlaying && (
-    Math.hypot(skyPoints.position.x-observerPositionParsec.x,skyPoints.position.y-observerPositionParsec.y,
-      skyPoints.position.z-observerPositionParsec.z)>1 || Math.abs(skyPoints.timeYears-simulationTimeYears)>1000));
+    Math.hypot(skyPoints.position.x-fieldPosition.x,skyPoints.position.y-fieldPosition.y,
+      skyPoints.position.z-fieldPosition.z)>1 || Math.abs(skyPoints.timeYears-simulationTimeYears)>1000));
   const gaiaCount=skyPoints?.gaiaRows?.length ?? 0;
   const catalogueCount=(preparedGalaxyPointSources?.length ?? 0)+gaiaCount;
   const modelCount=skyPoints ? skyPoints.vertices.length / STAR_STRIDE - gaiaCount : 0;
@@ -1976,8 +2108,8 @@ function PlanetariumView() {
         : (en?'Far from the Sun, nearby stars are simulated. Select a point to check its source. Dust dims the light of more distant stars.':'这里远离太阳，近处的星点来自统计模拟。点选恒星可查看来源。银河中的暗带来自尘埃对远处星光的遮挡。')}</p>
   </div>;
   const snapshot = <SkySnapshot capture={takePhoto} onPreview={setPreviewOpen}
-    disabled={softwareStatus==='tracing' || softwareStatus==='failed' || waitingForPhoto ||
-      (scope==='galaxy-prediction' && computeState!=='failed' && (waitingForStars || ((!galacticFieldCache || nearLens) && (!skyComputation || skyComputation.mode!==observationMode || skyComputation.grade!==galaxyColourGrade))))}/>;
+    disabled={flight.moving || softwareStatus==='tracing' || softwareStatus==='failed' || waitingForPhoto ||
+      (scope==='galaxy-prediction' && computeState!=='failed' && (waitingForStars || ((!galacticFieldCache || !!nearbyHole) && (!skyComputation || skyComputation.mode!==observationMode || skyComputation.grade!==galaxyColourGrade))))}/>;
   const resetField=()=>{
     if (closeLens && encounter) {enterLens(closeLens,encounter.tilt,true);return;}
     if (selectedDeepSky) {focusDeepSky(selectedDeepSky);return;}
@@ -1991,6 +2123,7 @@ function PlanetariumView() {
   </>;
   const selectPanel = (name: Exclude<PanelName,null>) => {
     cancelSkyPointer();
+    flight.end();
     if (closeLens && name==='view') {
       if (selectedCompactId===closeLens.id) setSelectedCompactId(null);
       else reopenLens();
@@ -2016,12 +2149,13 @@ function PlanetariumView() {
 
   return (
     <main lang={language === "en" ? "en" : "zh-CN"} className={`planetarium-shell${atmospherePreset!=='space' && sunAltitudeDegrees>0 ? ' is-day' : ''}${minimalInterface || touring ? " is-immersed" : ""}${touring ? " is-touring" : ""}`}>
-      <div className="sky-frame">
+      <div className={encounter?'sky-frame':'sky-frame world-sky'}>
       <canvas ref={skyBackgroundRef} className="sky-background-layer" aria-hidden="true" />
       <canvas ref={compactCanvasRef} className="sky-compact-layer" aria-hidden="true" />
       <canvas ref={compactSoftwareRef} className="sky-compact-layer software-lens" aria-hidden="true" />
       <canvas ref={photoCanvasRef} className="sky-photo-layer" aria-hidden="true" />
       <canvas ref={starCanvasRef} className="sky-stars-layer" aria-hidden="true" />
+      <canvas ref={nearCanvasRef} className="sky-stars-layer sky-neighbourhood" aria-hidden="true" />
       <canvas ref={terrainCanvasRef} className="sky-terrain-layer" aria-hidden="true" />
       <canvas
         ref={canvasRef}
@@ -2029,7 +2163,7 @@ function PlanetariumView() {
         tabIndex={0}
         aria-label={scope === "galaxy-prediction" ? t("可拖动的银河系内部天球天幕；包含实测亮星与三维银河模型预测") : t("可拖动的数值核验天幕；不是银河预测")}
         onPointerDown={(event) => {
-          if(!skyPointerRef.current.begin(event))return;
+          if(!skyPointerRef.current.begin(event,flight.active))return;
           if(welcome)dismissWelcome();
           if(activePanel==='direction')setActivePanel(null);
           if(event.pointerType==='touch')event.currentTarget.setPointerCapture(event.pointerId);
@@ -2054,7 +2188,9 @@ function PlanetariumView() {
         onClick={(event) => {
           const gesture=completedSkyGestureRef.current;
           completedSkyGestureRef.current=null;
-          if(!gesture||gesture.dragged||touring||minimalInterface||scope!=="galaxy-prediction")return;
+          if(!gesture||gesture.dragged||touring||scope!=="galaxy-prediction")return;
+          if(flight.active && flight.moving){flight.stop();return;}
+          if(minimalInterface)return;
           // Picking is independent of the press lifecycle, so even a failed
           // catalogue lookup cannot leave the camera attached to the mouse.
           try{
@@ -2070,21 +2206,43 @@ function PlanetariumView() {
               }
             }
             const displayedPosition=displayPosition;
-            const displayedLens=liveCompactObjects.map(object=>lensView(object,displayedPosition)).filter(view=>view!==null).sort((a,b)=>b.strength-a.strength)[0]??null;
+            if(nearCanvasRef.current?.style.visibility==='visible'){
+              const disc=resolvedStar(destinations,displayedPosition,camera,event.currentTarget.width,event.currentTarget.height);
+              if(disc&&stellarHit(disc,camera,(gesture.x-rect.left)/rect.width,(gesture.y-rect.top)/rect.height,rect.width/rect.height)){
+                flight.end();setSelectedStarId(disc.id);setSelectedDeepSkyId(null);setSelectedCompactId(null);
+                setSearchOpen(false);setActivePanel(null);setNavigationNotice('');return;
+              }
+            }
+            const displayedLens=liveCompactObjects.map(object=>lensView(object,displayedPosition,preciseEye?.id===object.id?preciseEye.offset:undefined)).filter(view=>view!==null).sort((a,b)=>b.strength-a.strength)[0]??null;
             if(displayedLens)displayedLens.discEdgeFade=blackHoleArtistic&&atmospherePreset==='space';
-            const resolved=atmospherePreset==='space'&&compactRendererRef.current?nearestResolvedCompact(liveCompactObjects,displayedPosition,camera,rect.width,rect.height):undefined;
-            const ray=resolved?compactRendererRef.current?.sourceDirectionAtPixel((gesture.x-rect.left)/rect.width,(gesture.y-rect.top)/rect.height):null;
+            const resolved=atmospherePreset==='space'&&compactRendererRef.current?nearestResolvedCompact(liveCompactObjects,displayedPosition,camera,event.currentTarget.width,event.currentTarget.height,preciseEye):undefined;
+            if(displayedLens)displayedLens.resolved=!!resolved;
+            const lensX=(gesture.x-rect.left)/rect.width,lensY=(gesture.y-rect.top)/rect.height;
+            const ray=resolved?compactRendererRef.current?.sourceDirectionAtPixel(lensX,lensY):null;
             if (resolved && !ray && closeLens) { reopenLens(); return; }
+            if (resolved && !ray && displayedLens) {
+              const centre=projectDirectionPerspective(displayedLens.direction,camera,rect.width,rect.height);
+              const focal=rect.width/(2*Math.tan(camera.horizontalFieldOfViewDegrees*Math.PI/360));
+              if(Math.hypot(centre.canvasX-lensX*rect.width,centre.canvasY-lensY*rect.height)<
+                 Math.max(12,20.5*focal*displayedLens.strength/centre.forwardCosine)){
+                flight.end();markedFrom.current=null;setSelectedCompactId(resolved.id);setSelectedStarId(null);setSelectedDeepSkyId(null);
+                setActivePanel(null);setSearchOpen(false);setNavigationNotice('');return;
+              }
+            }
             const pickCamera=ray?{azimuthDegrees:Math.atan2(ray.y,ray.x)*180/Math.PI,elevationDegrees:Math.asin(clamp(ray.z,-1,1))*180/Math.PI,horizontalFieldOfViewDegrees:2}:camera;
-            const hit=resolved&&!ray?null:pickObservedStar(preparedGalaxyPointSources??[],pickCamera,displayedPosition,simulationTimeYears,
+            const hit=closeLens&&resolved&&!ray?null:pickObservedStar(preparedGalaxyPointSources??[],pickCamera,displayedPosition,simulationTimeYears,
               rect.width,rect.height,ray?rect.width/2:gesture.x-rect.left,ray?rect.height/2:gesture.y-rect.top,ray?rect.width*.06:gesture.pointerType==="touch"?22:12,
-              atmosphereZenith,atmospherePreset,observationMode,sunAltitudeDegrees,resolved?null:displayedLens,skyPoints,
-              includeModel&&!resolved?(gesture.pointerType==="touch"?9:4):0);
+              atmosphereZenith,atmospherePreset,observationMode,sunAltitudeDegrees,ray?null:displayedLens,skyPoints,
+              includeModel&&!ray?(gesture.pointerType==="touch"?9:4):0);
             const hitGaia=hit?.id.startsWith('gaia-dr3-bright-') ? fullGaia?.row(Number(hit.id.slice('gaia-dr3-bright-'.length))) : undefined;
             const ratioX=event.currentTarget.width/rect.width,ratioY=event.currentTarget.height/rect.height;
-            const deepHit=resolved?null:pickDeepSkyTarget(deepSkyHitAreasRef.current,(gesture.x-rect.left)*ratioX,(gesture.y-rect.top)*ratioY,(gesture.pointerType==="touch"?12:7)*ratioX);
+            const px=(gesture.x-rect.left)*ratioX,py=(gesture.y-rect.top)*ratioY;
+            const photoHit=ray?null:pickDeepSkyTarget(deepSkyHitAreasRef.current,px,py,(gesture.pointerType==="touch"?12:7)*ratioX);
+            const volume=activeVolumeRef.current;
+            const deepHit=photoHit??(!ray&&volume&&(photoCanvasRef.current?.getContext('2d')?.getImageData(px,py,1,1).data[3]??0)>12?{id:volume}:null);
             const tightStar=hit?.role==="observed-bright-star"&&Math.hypot(hit.canvasX-(gesture.x-rect.left),hit.canvasY-(gesture.y-rect.top))<=(gesture.pointerType==="touch"?8:4);
             if (resolved && closeLens && !hit) { reopenLens(); return; }
+            if(deepHit||hit)flight.end();
             if(deepHit&&!tightStar){setSelectedCompactId(null);setSelectedDeepSkyId(deepHit.id);setSelectedStarId(null);setSearchOpen(false);setActivePanel(null);setNavigationNotice("");}
             else if(hit&&(hitGaia||observedStarsById.has(hit.id))){if(hitGaia)setGaiaTarget(hitGaia);setSelectedCompactId(null);setSelectedStarId(hit.id);setSelectedDeepSkyId(null);setSearchOpen(false);setActivePanel(null);setNavigationNotice("");}
             else if(hit?.role==='model-population-tracer'){
@@ -2114,7 +2272,7 @@ function PlanetariumView() {
         }}
       />
 
-      {(!photoId && !nearLens || isSkyDragging || showCoordinateGrid) &&
+      {(flight.active || !photoId && !nearLens || isSkyDragging || showCoordinateGrid) &&
         <div className="view-reticle" aria-hidden="true"><span /><span /></div>}
       </div>
       {touring && <SkyTour index={tourIndex} paused={tourPaused || previewOpen}
@@ -2122,7 +2280,7 @@ function PlanetariumView() {
         failed={photoStatus[tourStops[tourIndex].image.id] === 'failed'}
         onPause={setTourPaused} onSelect={selectStation} onExit={finishTour}/>}
       {welcome && !minimalInterface && !touring && !activePanel && !searchOpen && !selectedStar && !selectedCompact && !selectedDeepSky && <div className="welcome-hint">
-        <FlightIcon name="drag" size={16}/><span>{en ? 'Drag to look around · Pinch or scroll to zoom' : '拖动看星空，双指或滚轮缩放'}</span>
+        <FlightIcon name="drag" size={16}/><span>{en ? 'Drag to steer · Pinch to zoom · F to fly' : '拖动转向，双指或滚轮缩放，点「飞行」移动'}</span>
         <button type="button" onClick={startTutorial}>{language === 'en' ? 'Take the tutorial' : '查看教程'}</button>
         <button type="button" aria-label={language === 'en' ? 'Dismiss hint' : '关闭提示'} onClick={dismissWelcome}><FlightIcon name="close" size={15}/></button>
       </div>}
@@ -2130,12 +2288,16 @@ function PlanetariumView() {
       <SkyCollection photo={snapshot} zoom={zoomControls}>
       {searchOpen&&<SkySearch index={searchIndex} gaia={gaiaMagnitudes} gaiaRecord={fullGaia?.row} loading={catalogueState==="loading"||gaiaCatalogueState==="loading"} failed={catalogueState==="failed"||gaiaCatalogueState==="failed"} onSelect={selectSearchResult} onClose={closeSearch}/>}
       {selectedCompact&&!searchOpen&&!activePanel&&<CompactObjectDetail
+        flight={closeLens?<button type="button" className="begin-flight" onClick={()=>flight.begin(closeLens.id)}>
+          <FlightIcon name="flight" size={16}/>{en?'Fly from here':'从这里自由飞行'}</button>
+          :<FlyTo id={selectedCompact.id} fly={flight.fly}/>}
         key={selectedCompact.id+(encounter?'-close':'-sky')}
         software={!!softwareStatus} grid={lensGrid} onGrid={()=>setLensGrid(v=>!v)}
-        object={selectedCompact} observer={observerPositionParsec} onClose={()=>setSelectedCompactId(null)}
+        object={selectedCompact} observer={observerPositionParsec} offset={preciseEye?.id===selectedCompact.id?preciseEye.offset:undefined}
+        onClose={()=>setSelectedCompactId(null)}
         onCentre={()=>focusCompact(selectedCompact)} onExit={returnToDisc} onPreview={setAdjustingLens} link={currentViewLink}
         tilt={encounter?.tilt} onVisit={(tilt,fit)=>enterLens(selectedCompact,tilt,fit)}
-        onZoom={()=>{setCentreLocked(false);setCamera({azimuthDegrees:0,elevationDegrees:-(encounter?.tilt??0),horizontalFieldOfViewDegrees:5.2});}}
+        onZoom={()=>{setCentreLocked(false);setCamera(compactCamera(selectedCompact,encounter?.tilt??0,1,5.2).camera);}}
         flowing={discFlowing} flowSpeed={discFlowSpeed} onFlowChange={setMotionOverride} onFlowSpeedChange={setDiscFlowSpeed}
         onSpinChange={value=>{
           setBlackHoleSpins(current=>({...current,[selectedCompact.id]:value}));
@@ -2152,13 +2314,15 @@ function PlanetariumView() {
           setLensStyle(style);
         }}/>}
       {selectedDeepSky&&<DeepSkyDetail target={selectedDeepSky} observer={observerPositionParsec}
+        flight={selectedDeepSky.image && !selectedDeepSky.image.redshift ? <FlyTo id={selectedDeepSky.id} fly={flight.fly}/>:undefined}
         link={earthActive ? undefined : currentViewLink}
         photoState={waitingForPhoto && photoId ? (photoStatus[photoId] === 'failed' ? 'failed' : 'loading') : undefined}
         onRetry={()=>{if(selectedDeepSky.image) requestPhoto(selectedDeepSky.image);}}
         onClose={()=>setSelectedDeepSkyId(null)} onCentre={()=>focusDeepSky(selectedDeepSky,true)}/>}
-      {selectedStar?.id==='sun'&&<SunDetail observer={observerPositionParsec} timeYears={simulationTimeYears} onClose={()=>setSelectedStarId(null)} onVisit={visitSun} onEarth={visitEarth} earthSettings={earthSettings} earthView={earthView} onEarthChange={updateEarth} onReturn={discOrigin?returnToDisc:undefined}
+      {selectedStar?.id==='sun'&&<SunDetail flight={directionToSun(observerPositionParsec,simulationTimeYears)?<FlyTo id="sun" fly={flight.fly}/>:undefined} observer={observerPositionParsec} timeYears={simulationTimeYears} onClose={()=>setSelectedStarId(null)} onVisit={visitSun} onEarth={visitEarth} earthSettings={earthSettings} earthView={earthView} onEarthChange={updateEarth} onReturn={discOrigin?returnToDisc:undefined}
         onCentre={centreSun}/>}
       {selectedStar && selectedStar.id!=='sun' && <StarDetail source={selectedStar} observer={observerPositionParsec} mode={observationMode} timeYears={simulationTimeYears}
+        flight={stellarSurfaces.some(star=>star.id===selectedStar.id)?<FlyTo id={selectedStar.id} fly={flight.fly}/>:undefined}
         onClose={() => setSelectedStarId(null)} onCentre={() => {
           const position = pointSourcePositionAtTime(selectedStar, encounter?.origin.view.year ?? simulationTimeYears);
           navigateToDirection({x:position.x-navigationPosition.x,y:position.y-navigationPosition.y,z:position.z-navigationPosition.z}, starName(selectedStar.displayName,language,selectedStar.id));
@@ -2183,7 +2347,7 @@ function PlanetariumView() {
       </div>
       <div className="compute-status" role="status">{t(renderError) || (softwareStatus==='failed' ? <>
         {en?'Ray tracing unavailable. ':'光路计算失败。'} <button type="button" onClick={retrySoftwareLens}>{en?'Retry':'重试'}</button></>
-        : softwareStatus==='tracing' ? (en?'Tracing rays…':'正在计算光路…') : computeState === "failed" ? t("背景计算暂不可用，请刷新重试") : computeState === "updating" && !touring && !searchOpen && !activePanel ? (galacticFieldCache ? (isPositionScrubbing || isTimePlaying ? "" : t("正在补充星空细节…")) : t("正在更新星光与尘埃…")) : "")}</div>
+        : softwareStatus==='tracing' ? (en?'Tracing rays…':'正在计算光路…') : computeState === "failed" ? t("背景计算暂不可用，请刷新重试") : computeState === "updating" && !flight.moving && !touring && !searchOpen && !activePanel ? (galacticFieldCache ? (isPositionScrubbing || isTimePlaying ? "" : t("正在补充星空细节…")) : t("正在更新星光与尘埃…")) : "")}</div>
       {navigationNotice && !waitingForPhoto && !searchOpen && !activePanel && <div className="navigation-notice" role="status">{t(navigationNotice)}<button onClick={() => setNavigationNotice("")} type="button" aria-label={t("关闭视角提示")}><FlightIcon name="close" size={18}/></button></div>}
       <header className="planetarium-topbar">
         <Link href={en?'/en':'/'} className="planetarium-brand" aria-label={t("返回银河夜航首页")} title={t("返回银河夜航首页")}>
@@ -2200,7 +2364,7 @@ function PlanetariumView() {
       </header>
 
       <nav className="planetarium-rail" aria-label={t('观察快捷控制')}>
-        <button data-guide="search" ref={searchButtonRef} type="button" className={searchOpen?"is-active search-trigger":"search-trigger"} aria-expanded={searchOpen} aria-keyshortcuts="/" aria-label={t("搜索天体")} title={t("搜索天体")+"  /"} onClick={()=>{cancelSkyPointer();setNavigationNotice("");setSearchOpen(value=>!value);setActivePanel(null);setSelectedStarId(null);setSelectedDeepSkyId(null);setSelectedCompactId(null);}}><FlightIcon name="search" size={21}/><span>{en ? "Search" : "搜索"}</span></button>
+        <button data-guide="search" ref={searchButtonRef} type="button" className={searchOpen?"is-active search-trigger":"search-trigger"} aria-expanded={searchOpen} aria-keyshortcuts="/" aria-label={t("搜索天体")} title={t("搜索天体")+"  /"} onClick={()=>{flight.end();cancelSkyPointer();setNavigationNotice("");setSearchOpen(value=>!value);setActivePanel(null);setSelectedStarId(null);setSelectedDeepSkyId(null);setSelectedCompactId(null);}}><FlightIcon name="search" size={21}/><span>{en ? "Search" : "搜索"}</span></button>
         <i aria-hidden="true"/>
         {railButton('direction','target',en?'View':'朝向',t('看向方向'))}
         {railButton('location','pin',en?'Position':'位置',t('位置跳转'))}
@@ -2210,19 +2374,24 @@ function PlanetariumView() {
       </nav>
       {!hasDetail && <div className="zoom-controls">
         {snapshot}
+        {!flight.active && <button type="button" className="flight-trigger" onClick={()=>flight.begin()} aria-keyshortcuts="f"
+          aria-label={en?'Free flight':'自由飞行'} title={en?'Free flight · F':'自由飞行 · F'}>
+          <FlightIcon name="flight" size={19}/><span>{en?'Fly':'飞行'}</span>
+        </button>}
         {zoomControls}
       </div>}
 
 
+      {flight.active ? <FlightControls pilot={flight} onReturn={returnToDisc} canReturn={!!tripOrigin}/> :
       <SkyClock playing={isTimePlaying} backwards={timeDirection<0}
-        onPlay={()=>{setNavigationNotice('');setIsTimePlaying(value=>!value);}}
+        onPlay={()=>{setLocalOffset(undefined);setNavigationNotice('');setIsTimePlaying(value=>!value);}}
         onReverse={()=>setTimeDirection(value=>value===1?-1:1)} onReset={resetSimulationTime}
         time={t(formatTimeYears(simulationTimeYears,locale))} power={timeSpeedPower} onSpeed={setTimeSpeedPower}
         follows={observerFollowsDynamics} onFollow={setObserverFollowsDynamics}
         earth={earthSettings ? {utcMillis:earthSettings.utcMillis, speed:earthSpeed, onSpeed:setEarthSpeed,
           follow:followEarth, onFollow:setFollowEarth, local:!centreLocked && atmospherePreset!=='space',
           onDetails:()=>{setSelectedStarId('sun');setSelectedCompactId(null);setSelectedDeepSkyId(null);setActivePanel(null);}
-        } : undefined}/>
+        } : undefined}/>}
 
       <aside key={activePanel} id="instrument-panel" className={activePanel?'planetarium-panel is-open':'planetarium-panel'} hidden={!activePanel}
         aria-label={t('观察快捷控制')}>
@@ -2246,6 +2415,7 @@ function PlanetariumView() {
             {centreLocked?t('中心已锁定'):t('锁定中心')}<i aria-hidden="true"/>
           </button>
           <h3>{en?'Move the observer':'移动观察位置'}</h3>
+          <button className="begin-flight" type="button" onClick={()=>flight.begin()}><FlightIcon name="flight" size={16}/>{en?'Fly along sight':'沿准星自由飞行'}<kbd>W / S</kbd></button>
           <div className="direction-buttons">
             <button type="button" onClick={()=>go(()=>viewDiscFrom(1))}><FlightIcon name="up"/>{en?'Above the disc':'盘面上方'}</button>
             <button type="button" onClick={()=>go(()=>viewDiscFrom(-1))}><FlightIcon name="down"/>{en?'Below the disc':'盘面下方'}</button>
@@ -2358,6 +2528,10 @@ function PlanetariumView() {
           <div className="panel-body location-panel">
             <div className="panel-heading"><div><span>{t("观察者位置")}</span><h2>{t("银河盘导航")}</h2></div><button type="button" onClick={closePanel} aria-label={t("关闭位置设置")}><FlightIcon name="close" size={18}/></button></div>
             {encounter && <p className="map-hint location-origin">{en?'Map shows your departure site. Moving exits the close-up.':'星图显示近景前的出发位置。移动后会退出近景。'}</p>}
+            <button className="begin-flight" type="button" onClick={()=>flight.begin()}>
+              <FlightIcon name="flight" size={18}/>{en?'Fly along sight':'沿准星自由飞行'}<kbd>F</kbd>
+            </button>
+            <p className="map-hint">{en?'W / S forward and back · A / D sideways · Q / E down and up. Drag to steer. Flight pauses time.':'按住 W / S 前进或后退，A / D 横移，Q / E 下降或上升。拖动转向。飞行时暂停模拟时间。'}</p>
             <GalaxyMinimap camera={encounter?.origin.view.camera ?? camera} position={navigationPosition} onMove={moveObserver} onScrub={setIsPositionScrubbing}/>
             <dl className="position-readout">
               {(['x','y','z'] as const).map(axis => <div key={axis}>
@@ -2410,12 +2584,21 @@ function PlanetariumView() {
             <div><span>{en?'Objects':'观测目标'}</span><h2>{en?'Deep-sky atlas':'深空图鉴'}</h2></div>
             <button type="button" onClick={closePanel} aria-label={en?'Close atlas':'关闭图鉴'}><FlightIcon name="close"/></button>
           </div>
-          <p>{language==='en'?'Locate observed nebulae and galaxies, or explore a relativistic black-hole model.':'定位星云与星系的观测照片，或进入广义相对论黑洞近景。'}</p>
+          <p>{en?'Select an object to aim, approach or fly past. Drag to steer at any time.':'选择天体后可以定位、飞近或掠过。飞行中随时拖动星空接管方向。'}</p>
           <h3>{language==='en'?'Black holes':'黑洞与引力'}</h3>
           <div className="cosmos-grid compact-list">{liveCompactObjects.map(object=><button key={object.id} onClick={()=>focusCompact(object)}><strong>{language==='en'?object.nameEn:object.name}</strong><small>{object.massSolar.toLocaleString(locale)} {language==='en'?'solar masses':'个太阳质量'}</small></button>)}</div>
           <h3>{language==='en'?'Observed nebulae and galaxies':'星云与星系实拍'}</h3>
           <div className="cosmos-grid">{[...deepSkyTargetsById.values()].filter(target=>target.image).map(target=><button key={target.id} onClick={()=>focusDeepSky(target)}><img src={target.image!.imagePath} alt="" loading="lazy"/><strong>{en && target.nameEn ? target.nameEn : t(target.name)}</strong></button>)}</div>
-          <p>{language==='en'?'Dark matter contributes to the gravitational field and orbital speeds; it does not emit visible light.':'暗物质参与引力势和轨道速度计算，本身不发出可见光。'}</p>
+          <h3>{en?'Stellar surfaces':'恒星近访'}</h3>
+          <div className="surface-list">
+            {destinations.filter(target=>target.kind==='star').map(target=>
+              <button type="button" key={target.id} onClick={()=>selectSearchResult({id:target.id,kind:'star'})}>
+                <i aria-hidden="true" data-star={target.id}/><strong>{en?target.nameEn:target.name}</strong>
+                <small>{stellarSurfaces.find(surface=>surface.id===target.id)?.radius??1} R☉</small>
+              </button>)}
+          </div>
+          <p>{en?'R☉ is the nominal solar radius. Surface textures are illustrations.':'半径以太阳半径为单位。星面纹理为示意。'}</p>
+          <a href="/data/space-flight.md" target="_blank" rel="noreferrer">{en?'Flight and close-range models ↗':'飞行与近距离成像说明 ↗'}</a>
           <a href="/data/galaxy-structure-and-gravity.md" target="_blank" rel="noreferrer">{language==='en'?'Model assumptions and sources':'模型约定与数据来源 ↗'}</a>
         </div>}
         {activePanel === "physics" && (
@@ -2474,14 +2657,17 @@ function PlanetariumView() {
             <strong>{siteName}<FlightIcon name="right" size={13}/></strong>
             <small>{earthSettings&&earthView
               ? [earthSettings.latitudeDegrees.toFixed(2)+'°',earthSettings.longitudeDegrees.toFixed(2)+'°',earthView.distanceAu.toFixed(3)+' AU'].join('  /  ')
+              : localBody ? relativePositionLabel(pilotPoint,localBody)
+              : drawnModel ? (en?'Distance ':'距离 ')+distanceLabel(vectorLength(relativeTo(pilotPoint,drawnModel)))
               : [observerPositionParsec.x,observerPositionParsec.y,observerPositionParsec.z].map(v=>formatParsec(v)).join('  /  ')+' pc'}</small>
           </span>
         </button>
         <div className="view-readout">
           <button type="button" className="optic-indicator" onClick={()=>{setViewSection('light');selectPanel('view');}}>
             <strong>{scope!=='galaxy-prediction'?t('核验层'):closeLens?
-              (!showDisc?(en?'Lens only':'仅看透镜'):blackHoleArtistic?(en?'Illustrative disc':'吸积盘示意'):(en?'Physical model':'物理模型')):t(observationModeLabel(observationMode))}
-            {!closeLens && scope==='galaxy-prediction' && (!includeModel
+              (!showDisc?(en?'Lens only':'仅看透镜'):blackHoleArtistic?(en?'Illustrative disc':'吸积盘示意'):(en?'Physical model':'物理模型'))
+              : drawnModel ? modelLabel(drawnModel,en) : t(observationModeLabel(observationMode))}
+            {!closeLens && !drawnModel && scope==='galaxy-prediction' && (!includeModel
               ? <span> · {en?'Catalogue':'仅用星表'}</span>
               : observationMode==='camera' && <span> · {galaxyColourGrade==='immersive'?t('沉浸增强'):t('观测映射')}</span>)}</strong>
             <small>{altitudeLabel}{altitude.toFixed(1)}° <i/> {t("视场角 ")}{fieldAngle}</small>
@@ -2489,7 +2675,7 @@ function PlanetariumView() {
           <button className="tutorial-trigger" type="button" onClick={startTutorial} aria-label={t('新手教程')} title={t('新手教程')}><FlightIcon name="guide" size={21}/></button>
         </div>
       </footer>
-      {!minimalInterface && !touring && !activePanel && !searchOpen && (centreLocked || discOrigin) && <div className="trip-actions">
+      {!minimalInterface && !flight.active && !touring && !activePanel && !searchOpen && (centreLocked || discOrigin) && <div className="trip-actions">
         {closeLens && <button type="button" className="locked-indicator lens-reopen" onClick={reopenLens}>
           <FlightIcon name="sliders" size={15}/>{en?'Lens settings':'近景参数'}
         </button>}

@@ -53,6 +53,14 @@ test('software image preserves occlusion, direction picking, and the grid at inf
   rays.disc=false; trace();
   const shadow=renderKerrImage({...frame,grid:true},data);
   const mid=(width*height-1)/2;
+  // Ordinary flight already has a sky beneath the local lens. During
+  // initial loading only the shadow (captured rays) may occlude it.
+  const pending=renderKerrImage({...frame,ambient:true},data);
+  assert.equal(pending.pixels[4*mid+3],255);
+  assert.equal(pending.pixels[3],0);
+  const populated=renderKerrImage({...frame,ambient:true},data,{
+    width:2,height:1,pixels:new Uint8ClampedArray([40,64,100,255,40,64,100,255])});
+  assert.deepEqual([...populated.pixels.slice(0,4)],[40,64,100,255]);
   assert.deepEqual([...shadow.directions.slice(3*mid,3*mid+3)],[0,0,0]);
   assert.deepEqual([...shadow.pixels.slice(4*mid,4*mid+4)],[0,0,0,255]);
   assert.ok(shadow.pixels.some((v,i)=>i%4===2&&v>70));

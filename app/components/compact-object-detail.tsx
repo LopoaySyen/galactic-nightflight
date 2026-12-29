@@ -4,12 +4,14 @@ import { CopyViewButton, InstrumentRange } from './observation-instruments';
 import type { CompactObject } from '@/lib/rendering/compact-object-catalog';
 import { sideTilt, overheadTilt, type LensStyle } from '@/lib/rendering/compact-camera';
 import type { Vector3 } from '@/lib/physics/vector';
+import {distanceLabel} from '@/lib/rendering/space-flight';
 import {useMemo,useEffect} from 'react';
 import {kerrDiscProfile,gravitationalSeconds} from '@/lib/physics/kerr';
 import { useObservationLanguage } from './observation-language';
 
 interface CompactObjectDetailProps {
-  object:CompactObject; observer:Vector3;
+  flight:React.ReactNode;
+  object:CompactObject; observer:Vector3; offset?:Vector3;
   onClose:()=>void; onCentre:()=>void; onVisit:(tilt:number,fit?:boolean)=>void;
   onExit:()=>void; onZoom:()=>void; onPreview:(value:boolean)=>void;
   tilt?:number; link:()=>string; software:boolean; grid:boolean; onGrid:()=>void;
@@ -20,7 +22,7 @@ interface CompactObjectDetailProps {
   onSpinChange:(value:number)=>void; flowing:boolean; onFlowChange:(value:boolean)=>void;
   flowSpeed:number; onFlowSpeedChange:(value:number)=>void;
 }
-export function CompactObjectDetail({object,observer,onClose,onCentre,onVisit,onExit,onZoom,onPreview,
+export function CompactObjectDetail({object,observer,offset,onClose,onCentre,onVisit,onExit,onZoom,onPreview,flight,
   tilt,link,software,grid,onGrid,accretionLog,onAccretionChange,style,onStyleChange,skyExposure,onSkyExposureChange,
   exposure,onExposureChange,onAuto,onSpinChange,flowing,onFlowChange,flowSpeed,onFlowSpeedChange}:CompactObjectDetailProps) {
   const {language}=useObservationLanguage(), en=language==='en';
@@ -36,7 +38,8 @@ export function CompactObjectDetail({object,observer,onClose,onCentre,onVisit,on
         onLostPointerCapture={trace?()=>onPreview(false):undefined}
         onChange={e=>change(Number(e.target.value))}/>
     </label>;
-  const distance=Math.hypot(object.positionParsec.x-observer.x,object.positionParsec.y-observer.y,object.positionParsec.z-observer.z);
+  const distance=offset?Math.hypot(offset.x,offset.y,offset.z):
+    Math.hypot(object.positionParsec.x-observer.x,object.positionParsec.y-observer.y,object.positionParsec.z-observer.z);
   const profile=useMemo(()=>kerrDiscProfile(object.massSolar,object.spin,10**accretionLog),[object.massSolar,object.spin,accretionLog]);
   const period=2*Math.PI*(10**1.5+object.spin)*gravitationalSeconds(object.massSolar);
   const periodLabel=period<60?`${period.toPrecision(3)} ${en?'s':'秒'}`:period<86400?`${(period/3600).toPrecision(3)} ${en?'h':'小时'}`:`${(period/86400).toPrecision(3)} ${en?'days':'天'}`;
@@ -53,6 +56,7 @@ export function CompactObjectDetail({object,observer,onClose,onCentre,onVisit,on
           <FlightIcon name="orbit"/>{active?(en?'Above':'俯看'):(en?'Above disc':'俯看吸积盘')}</button>
         {active&&<button type="button" onClick={onZoom}><FlightIcon name="target"/>{en?'Shadow':'阴影特写'}</button>}
       </div>
+      {flight}
       {active ? <>
         <div className="lens-controls">
           <div className="black-hole-views lens-style" role="group" aria-label={en?'Appearance':'画面风格'}>
@@ -97,11 +101,11 @@ export function CompactObjectDetail({object,observer,onClose,onCentre,onVisit,on
       </> : <>
         <p>{en?object.descriptionEn:object.description}</p>
         <dl><div><dt>{en?'Adopted mass':'采用的质量'}</dt><dd>{object.massSolar.toLocaleString(en?'en-US':'zh-CN')}{en?' Suns':' 个太阳质量'}</dd></div>
-          <div><dt>{en?'Distance':'距当前观察者'}</dt><dd>{distance<.01?distance.toExponential(3):distance.toLocaleString(en?'en-US':'zh-CN',{maximumFractionDigits:2})} pc</dd></div></dl>
+          <div><dt>{en?'Distance':'距当前观察者'}</dt><dd>{distance<.01?distanceLabel(distance):distance.toLocaleString(en?'en-US':'zh-CN',{maximumFractionDigits:2})+' pc'}</dd></div></dl>
         <button type="button" className="star-centre" onClick={onCentre}>{en?'Centre direction':'定位黑洞方向'}</button>
       </>}
       <details className="black-hole-model"><summary>{en?'Physical model and observations':'物理模型与观测资料'}</summary>
-      {active&&<p className="object-unit-note">{en?'Distance':'当前距离'} {distance.toExponential(3)} pc · {object.massSolar.toLocaleString()} M☉</p>}
+      {active&&<p className="object-unit-note">{en?'Distance':'当前距离'} {distanceLabel(distance)} · {object.massSolar.toLocaleString()} M☉</p>}
       <p className="object-unit-note">{en?'Kerr · inner radius':'克尔时空 · 盘内缘'} {profile.inner.toFixed(2)} GM/c² · {en?'peak temperature':'最高盘温'} {Math.round(profile.peak).toLocaleString()} K</p>
       <p className="object-unit-note">{en?'Orbital period at 10 GM/c²':'10 GM/c² 处的理论公转周期为 '}{periodLabel}{en?'. At 1×, the display takes 30 seconds per orbit there.':'。演示速度 1× 时，此处每 30 秒转一圈。'}</p>
       <p className="object-unit-note">{object.motion==='galactic-origin'?(en?'Sagittarius A* defines the origin of this Galactic reference frame.':'人马座 A* 定义本项目的银河中心原点，因此在该坐标系中保持原位。'):object.motion==='galactic-orbit'?(en?'Space motion is propagated in the Galactic potential; the short binary orbit is not resolved.':'根据空间速度和银河引力势推进位置；尚未解析短周期双星轨道。'):(en?'Travels with its host galaxy using a radial-motion approximation.':'采用宿主星系径向运动近似，随 M87 星系移动。')}</p>

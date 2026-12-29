@@ -21,7 +21,7 @@ function CoordinateInput({label, value, limit, onValue}:{
     }} />;
 }
 
-export function SunDetail({observer,timeYears,onClose,onCentre,onVisit,onEarth,earthSettings,earthView,onEarthChange,onReturn}:{observer:Vector3;timeYears:number;onClose:()=>void;onCentre:()=>void;onVisit:()=>void;onEarth:()=>void;earthSettings:EarthSettings|null;earthView:EarthObservation|null;onEarthChange:(settings:EarthSettings,centre?:boolean)=>void;onReturn?:()=>void}){
+export function SunDetail({observer,timeYears,onClose,onCentre,onVisit,onEarth,earthSettings,earthView,onEarthChange,onReturn,flight}:{observer:Vector3;timeYears:number;onClose:()=>void;onCentre:()=>void;onVisit:()=>void;onEarth:()=>void;earthSettings:EarthSettings|null;earthView:EarthObservation|null;onEarthChange:(settings:EarthSettings,centre?:boolean)=>void;onReturn?:()=>void;flight?:React.ReactNode}){
   const {language,locale}=useObservationLanguage(),en=language==='en';
   const direction=earthView?.sunDirection??directionToSun(observer,timeYears),distance=earthView?earthView.distanceAu/(648000/Math.PI):direction?Math.hypot(direction.x,direction.y,direction.z):0;
   const format=(value:number)=>value.toLocaleString(locale,{maximumFractionDigits:3});
@@ -29,6 +29,7 @@ export function SunDetail({observer,timeYears,onClose,onCentre,onVisit,onEarth,e
     <ObjectHeading key="sun" id="sun" onClose={onClose} closeLabel={en?'Close Sun details':'关闭太阳资料'}>
       <span>{en?'OUR SOLAR SYSTEM’S STAR':'太阳系的恒星'}</span><h2>{en?'Sun':'太阳'}</h2><small>{en?'Sol':'Sun · Sol'}</small>
     </ObjectHeading>
+    {flight}
     <p className="star-detail-summary">{en?'The Sun is a G2 V main-sequence star. It produces energy by fusing hydrogen into helium in its core and supplies the light and heat that sustain life on Earth.':'太阳是一颗 G2 V 型主序星。核心中的氢聚变为氦，释放能量，为地球提供维持生命所需的光和热。'}</p>
     {earthSettings&&earthView&&<section className="earth-observer-controls" aria-label={en?'Earth observing location':'地球观测位置'}>
       <h3>{en?'Observe from Earth':'站在地球看太阳'}</h3>

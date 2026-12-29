@@ -139,7 +139,7 @@ export class StellarEngine {
       // local population at each accepted position, without waiting for the
       // distant rays. Reusing scratch invalidates the previous complete field.
       this.prepared=undefined;
-      const {buffer,count}=this.foreground.append(this.scratch ?? new Float32Array(0),0,position,timeYears,mode);
+      const {buffer,count}=this.foreground.append(this.scratch ?? new Float32Array(0),0,position,timeYears,mode,request.scrubbing==='flight');
       this.scratch=buffer;
       const sources=prepareGalaxyPointSources(this.anchors,position,11,timeYears,mode);
       return {id:request.id,position,timeYears,sources,includeModel,infrared,partial:true,

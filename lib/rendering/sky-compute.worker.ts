@@ -20,7 +20,7 @@ export interface SkyComputeRequest {
   catalogueVersion: number;
   layer?: "points" | "radiance";
   moving?: boolean;
-  scrubbing?: boolean;
+  scrubbing?: boolean|'flight';
   lensBackground?: boolean;
   replay?: boolean;
   coarsePixels?: Uint8ClampedArray;

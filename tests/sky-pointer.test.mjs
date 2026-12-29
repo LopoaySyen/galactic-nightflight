@@ -67,6 +67,7 @@ test('projected zoom is reversible at large fields and respects telescope limits
     assert.ok(Math.abs(zoomField(half, 2) - width) < 1e-9);
     assert.ok(Math.abs(Math.tan(half * Math.PI / 360) / Math.tan(width * Math.PI / 360) - .5) < 1e-9);
   }
-  assert.equal(zoomField(.003, .2), .001);
+  assert.ok(zoomField(.003,.2)<.001);
+  assert.equal(zoomField(.000002,.2),.000001);
   assert.equal(zoomField(110, 3), 140);
 });

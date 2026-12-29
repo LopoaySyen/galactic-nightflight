@@ -44,7 +44,7 @@ export function packLensStars(field: LensStarField, eye: Vector3, time: number, 
 
 export const lensStarGlsl=`
 uniform highp usampler2D stars;
-uniform float pixelSolidAngle;
+uniform float pixelSolidAngle, starGain;
 vec3 lensStars(vec2 uv,vec2 dx,vec2 dy) {
   vec2 size=vec2(textureSize(stars,0));
   dx*=size;dy*=size;
@@ -71,7 +71,7 @@ vec3 lensStars(vec2 uv,vec2 dx,vec2 dy) {
     vec2 d=offset+vec2(star.xy)/65535.0;
     vec2 image=vec2(d.x*dy.y-d.y*dy.x,d.y*dx.x-d.x*dx.y)/det;
     float level=pow(float(star.w&255u)/255.0,1.0/.45);
-    float energy=mu*level/max(.001,1.0-level);
+    float energy=starGain*mu*level/max(.001,1.0-level);
     float signal=pow(energy/(1.0+energy),.45)*resolved;
     vec3 rgb=vec3(star.z>>8u,star.z&255u,star.w>>8u)/255.0;
     float width=.43+.35*signal*signal;
