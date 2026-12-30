@@ -1,6 +1,6 @@
 # 第三方内容与来源
 
-项目的 MITNC-1.0 代码许可只覆盖可以由本项目作者授权的原创部分，以下内容保留原许可。本文件和 `public/data` 中的来源文件应随副本一起保留。
+项目的 MITNC-1.1 代码许可只覆盖可以由本项目作者授权的原创部分，以下内容保留原许可。本文件和 `public/data` 中的来源文件应随副本一起保留。
 
 ## 首页银河照片
 
@@ -66,7 +66,7 @@ The archived piano generator uses [Salamander Grand Piano samples](https://githu
 
 ## Chinese stellar names
 
-The derived table `public/data/chinese-star-names.json` joins 2,455 existing Hipparcos catalogue entries to Stellarium's Chinese sky culture. Attribution: Karrie Berglund, Sun Shuwei, Stellarium contributors and Chinese translators. Source: https://github.com/Stellarium/stellarium-skycultures/tree/master/chinese . Text/data retain the upstream **CC BY-SA** terms stated in that culture's `description.md`; they are separate from the MITNC-1.0 application code. Changes: selected existing stars with usable distances, translated source asterism labels and numeric suffixes, combined aliases, and added common Polaris names. Full provenance: `/data/chinese-star-names-source.json`.
+The derived table `public/data/chinese-star-names.json` joins 2,455 existing Hipparcos catalogue entries to Stellarium's Chinese sky culture. Attribution: Karrie Berglund, Sun Shuwei, Stellarium contributors and Chinese translators. Source: https://github.com/Stellarium/stellarium-skycultures/tree/master/chinese . Text/data retain the upstream **CC BY-SA** terms stated in that culture's `description.md`; they are separate from the MITNC-1.1 application code. Changes: selected existing stars with usable distances, translated source asterism labels and numeric suffixes, combined aliases, and added common Polaris names. Full provenance: `/data/chinese-star-names-source.json`.
 
 ## 新增深空照片与黑洞射电图像
 
